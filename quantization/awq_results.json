@@ -1,0 +1,83 @@
+{
+ "versions": {
+  "llmcompressor": "0.15.0",
+  "compressed-tensors": "0.20.1",
+  "transformers": "5.21.0",
+  "torch": "2.14.1+cu130"
+ },
+ "gpu": "Tesla T4",
+ "settings": {
+  "model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "scheme": "W4A16_ASYM",
+  "n_calib": 128,
+  "calib_len": 512,
+  "n_eval": 40,
+  "eval_len": 1024
+ },
+ "probe_answers_changed_by_quantization": {
+  "count": 3,
+  "of": 40,
+  "scenarios": [
+   "nebius_clean_0046",
+   "nebius_clean_0047",
+   "nebius_clean_0052"
+  ]
+ },
+ "results": {
+  "fp16_baseline": {
+   "weights_in_memory_mb": 2944,
+   "dtype": "torch.bfloat16",
+   "perplexity": 4.359,
+   "probe": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 19,
+    "tn": 20,
+    "precision": 1.0,
+    "recall": 0.05,
+    "accuracy": 0.525
+   },
+   "prefill_tok_per_s": 635.0,
+   "generate_tok_per_s": 20.9,
+   "peak_gpu_mb": 3280
+  },
+  "awq_minutes": 39.8,
+  "awq_4bit_in_memory": {
+   "weights_in_memory_mb": 3419,
+   "dtype": "torch.bfloat16",
+   "perplexity": 4.674,
+   "probe": {
+    "tp": 1,
+    "fp": 3,
+    "fn": 19,
+    "tn": 17,
+    "precision": 0.25,
+    "recall": 0.05,
+    "accuracy": 0.45
+   },
+   "prefill_tok_per_s": 580.7,
+   "generate_tok_per_s": 4.3,
+   "peak_gpu_mb": 3756
+  },
+  "awq_4bit_disk_mb": 1095,
+  "awq_4bit_reloaded": {
+   "weights_in_memory_mb": 1095,
+   "dtype": "torch.bfloat16",
+   "perplexity": 4.661,
+   "probe": {
+    "tp": 2,
+    "fp": 4,
+    "fn": 18,
+    "tn": 16,
+    "precision": 0.333,
+    "recall": 0.1,
+    "accuracy": 0.45
+   },
+   "prefill_tok_per_s": 661.2,
+   "generate_tok_per_s": 13.8,
+   "peak_gpu_mb": 4416
+  },
+  "reloaded_linear_class": "Linear",
+  "sample_generation": "A KV (Key-Value) cache stores key-value pairs where the keys are unique identifiers and the values can be any data type."
+ }
+}
