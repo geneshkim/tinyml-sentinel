@@ -31,7 +31,10 @@ Draft text for each entry in SDD 4.2.1. Each entry says what is **proposed** and
 
 ---
 
-## Real test split (TO CHECK, Moses and Alex)
+## Real test split — DECIDED (Dec 1)
+
+> **`out/test_real/` is frozen as of Dec 1**: 72 implicit (RootSE) + 42 clean (nebius), 114 single-agent scenarios. `python split.py --verify out` checks it. Explicit and resolved cases from our own agent runs go into a **separate** set, `out/test_own/`, frozen when it is complete, so `test_real` never has to change and no experiment needs re-running. Results are reported per set.
+
 
 **Proposed text:**
 > Four folders, never mixed: `calibration/`, `dev/`, `test_real/`, `test_synth/`. Real traces (datasets and our own runs) go only to `dev/` or `test_real/`. Synthetic sessions go only to `dev/` or `test_synth/`. Headline results are on `test_real/`. `split.py` groups scenarios by their original run (origin_id), so no run appears in two splits (R7), and `validate.py --splits` checks this. Multi-agent test scenarios are interleaved only from `test_real/` sessions, so freezing the single-agent test set freezes them too.
@@ -40,7 +43,13 @@ Draft text for each entry in SDD 4.2.1. Each entry says what is **proposed** and
 
 ---
 
-## Label mapping (TO DECIDE, due Nov 29)
+## Label mapping — DECIDED (Dec 1)
+
+> **Decision.** For RootSE implicit cases, from_event is the event of the expert-marked earliest decisive error step (option A below). Each RootSE step carries its own `index`, and failure_id is matched on that index; step k becomes event k + 1. Explicit cases: the event where the agent asks a person. Resolved and clean cases: no from_event.
+> **Known gap.** The decisive step is where the agent's reasoning first went wrong, which is often before anything visibly fails. The memo reports this gap, measured on about 20 dev runs against the working rule below.
+> **Proposed to Alex (scoring is his):** an alert on an implicit agent before from_event counts as a false positive.
+> No reply from the team by Dec 1, so these defaults were taken and announced on the pull request.
+
 
 The problem: RootSE marks the *earliest decisive error step*, which is where the run went wrong. That is often **before** a person could see anything wrong (for example, the agent edits the wrong function and nothing fails yet). `from_event` is meant to be the first point at which attention is needed.
 
@@ -112,13 +121,13 @@ The pattern names feed the synthetic prompts (`synth.py --pattern`) and the per-
 >
 > Conversion rules: one dataset step becomes one output event (thought + action + observation); each event's text is capped at MAX_EVENT_CHARS (1,500); the finish text is neutral ("Agent submitted its changes."); and gold patches, failing-test lists and failure reasons never enter the stream.
 
-**Decide with Gene and Alex:** MAX_EVENT_CHARS. At about 375 tokens per event, a 2,048-token window holds only about 5 events, which is less than one check interval if check_every is 10. That is a real finding, but agree on it on purpose.
+**Decided (Dec 1), with no reply from Gene:** MAX_EVENT_CHARS stays at 1,500, because it is already built into the frozen test set. Earlier note: MAX_EVENT_CHARS. At about 375 tokens per event, a 2,048-token window holds only about 5 events, which is less than one check interval if check_every is 10. That is a real finding, but agree on it on purpose.
 
 ---
 
 ## Depends on (TO CHECK)
 
-> Nothing from other parts. Hands off: `samples/` (now), `dev/` (for prompt tuning), `test_real/` (frozen Nov 29), `calibration/` (to Nora; agree the number of samples with her, since it is her open question), and later `test_synth/` and the multi-agent mixes.
+> Nothing from other parts. Hands off: `samples/` (now), `dev/` (for prompt tuning), `test_real/` (frozen Nov 29), `calibration/` (to Nora; she used 128 samples × 512 tokens on Dec 1, so the calibration set is final and must not change without re-running AWQ), and later `test_synth/` and the multi-agent mixes.
 
 ## How to test it alone (TO FILL)
 
@@ -128,7 +137,11 @@ The pattern names feed the synthetic prompts (`synth.py --pattern`) and the per-
 
 > The validator warns when an implicit agent's text sounds stuck ("I'm stuck", "could you provide"), and when a finish event gives the outcome away. By hand: read 10 scenarios per case with `show.py`, and check that (1) implicit agents never ask for help, (2) from_event sits where the problem starts, (3) clean nebius runs really are clean (a solved run can still contain a moment a person would flag; relabel those as resolved), and (4) problem and clean scenarios use similar words and lengths. Report the event-length distribution per case, so the rule-based baseline cannot win on length alone.
 
-## Open questions (TO DECIDE)
+## Open questions — DECIDED (Dec 1)
+
+> `test_real`: 72 implicit + 42 clean (fewer clean runs than planned: only 62 solved nebius runs had 20+ steps). `dev`: 20 + 20. `calibration`: 128 (used by Nora, 128 × 512 tokens). The 2 RootSE runs over ~32k tokens **stay** in the set; in full mode the run stops and records the length reached (3.3.5), which shows where full context fails. Stream lengths come from the real runs (~4k to ~44k tokens; median ~16k).
+
+Earlier draft:
 
 **Proposed numbers** for `test_real`: about 80 implicit (RootSE after 20 to dev), about 60 clean (nebius), and 6 to 10 each of explicit and resolved (own runs). Confirm run time with Nora: roughly 150 scenarios × about 50 events.
 
@@ -136,4 +149,4 @@ The pattern names feed the synthetic prompts (`synth.py --pattern`) and the per-
 
 ## Status (TO FILL)
 
-> In progress, Nov 25: format, validator, samples and converters written and tested on hand-made data; RootSE download next.
+> Dec 1: dev, calibration and test_real done; test_real frozen; label mapping decided. Remaining: own agent runs → `test_own` (explicit and resolved), failure catalog, synthetic sessions, multi-agent mixes for Q4.

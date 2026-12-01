@@ -1,6 +1,6 @@
 # Data (Sentinel)
 
-Owner: Moses Sun. Status, **Nov 26**: dev, calibration and a provisional test set are ready. Explicit and resolved cases (our own agent runs) are coming next. **The test set freezes Nov 29.**
+Owner: Moses Sun. Status, **Dec 1**: dev and calibration are final, and **`test_real` is frozen**. Explicit and resolved cases (our own agent runs) are coming in a separate set, `test_own`.
 
 This part produces the scenario and label files in SDD 3.1.1 and 3.1.2, and the calibration, dev and test sets in SDD 3.2.1. It is plain Python 3.10+ with no model, tokenizer or pip install needed.
 
@@ -10,9 +10,9 @@ This part produces the scenario and label files in SDD 3.1.1 and 3.1.2, and the 
 |---|---|---|
 | **Alex** | Format tests for `score` and `format_event` | `data/samples/` (in this repo) |
 | **Alex** | Prompt tuning | `data/out/dev/`: 20 implicit + 20 clean |
-| **Nora** | AWQ calibration | `data/out/calibration/`: 128 runs, median ~4.7k tokens |
+| **Nora** | AWQ calibration | `data/out/calibration/`: 128 runs. **Used Dec 1** (128 samples × 512 tokens), so this set is final. |
 | **Gene** | Long real streams for the sink Stream and Q1 | `data/out/dev/` or `data/out/test_real/`: runs of ~4k to ~44k tokens |
-| **Everyone** | Reported results | `out/test_real/`. **Provisional until Nov 29**; don't report numbers from it yet. |
+| **Everyone** | Reported results | `data/out/test_real/`. **Frozen Dec 1**; don't change it. Check with `python split.py --verify out`. |
 
 The datasets are in this repo under `data/out/` (about 13 MB). This is a change from SDD 3.2.3, which put them on a shared Drive; they turned out small enough for git. Raw downloads (`raw/`, 136 MB) are not committed; the converters in `converters/` say how to re-download them. In Colab, `!git clone <repo url>` gives you everything.
 
@@ -43,7 +43,8 @@ for path in sorted(glob.glob("out/dev/scenarios/*.jsonl")):
 |---|---|---|---|---|---|
 | `samples/` | 2 | 2 | 1 | 1 | Hand-written format tests, incl. one 2-agent mix |
 | `out/dev/` | 20 | 20 | – | – | RootSE / nebius |
-| `out/test_real/` | 72 | 42 | *coming* | *coming* | RootSE / nebius / own runs |
+| `out/test_real/` (frozen) | 72 | 42 | – | – | RootSE / nebius |
+| `out/test_own/` (coming) | – | – | *coming* | *coming* | Own Claude Code runs |
 | `out/calibration/` | – | – | – | – | nebius (unsolved runs) |
 
 - **Implicit**: [RootSE](https://huggingface.co/datasets/dengdan1999/RootSE) (MIT). These are failed runs from SWE-agent, OpenHands and SWE-agent-live. AutoCodeRover and runs under 8 steps are excluded, because they are 3-step single-shot runs, not streams. Median 58 events, about 16k tokens.
@@ -53,7 +54,7 @@ for path in sorted(glob.glob("out/dev/scenarios/*.jsonl")):
 
 Token counts are estimates (characters / 4). Gene is checking them with the Qwen tokenizer.
 
-## Label rules (draft, final by Nov 29)
+## Label rules (decided Dec 1)
 
 | Case | needs_attention | from_event |
 |---|---|---|
@@ -70,11 +71,18 @@ Known caveat: RootSE marks where the agent's reasoning first went wrong, which i
 - A run of about 16k tokens is about 8× a 2,048-token window. 2 of the 92 RootSE runs exceed about 32k tokens, the model's full context, so full mode stops on them (3.3.5).
 - Events are capped at 1,500 characters (about 375 tokens), so a 2,048 window holds about 5 events.
 
-## Questions I need answered
+## Questions I needed answered
+
+No replies by Dec 1, so the defaults below were taken. They're in `DESIGN_NOTES_4.2.1.md`. Say so on the PR if you disagree.
+- Label mapping: from_event = RootSE's decisive step.
+- Proposed for scoring: an alert before from_event counts as a false positive (Alex's decision).
+- Event cap stays at 1,500 characters. The 2 runs over the context limit stay; full mode records the length reached (3.3.5).
+
+Original questions:
 
 - **Alex**: (1) Is this folder layout OK for the runner? (2) Should an alert on an implicit agent *before* from_event count as a false positive? (3) Any objection to from_event = the decisive step?
 - **Gene**: (1) Should the 2 runs over the context limit be dropped from the full-context comparison or kept? (2) Is the 1,500-character event cap OK, given about 5 events per window? (3) Default stream lengths (7.2).
-- **Nora**: how many calibration samples, and how long?
+- ~~**Nora**: how many calibration samples, and how long?~~ Answered: 128 × 512 tokens, already used for AWQ.
 
 ## Data licenses
 
