@@ -26,7 +26,8 @@ class Config:
     # 4-bit AWQ checkpoint, used when precision is awq4: Hub id or local folder
     awq_model: str = "Qwen2.5-1.5B-Instruct-AWQ-W4A16"
     # Detection and runner settings
-    detector: str = "model"  # model | rule
+    detector: str = "model"  # model | rule | length
+    length_threshold: int = 40  # detector=length alerts at this many output events
     max_new_tokens: int = 48
     retry_unparsed: bool = False
     sticky_flags: bool = True
@@ -41,7 +42,7 @@ class Config:
 _CHOICES: dict[str, tuple[str, ...]] = {
     "precision": ("fp16", "awq4"),
     "cache_mode": ("full", "sink", "reread"),
-    "detector": ("model", "rule"),
+    "detector": ("model", "rule", "length"),
 }
 
 

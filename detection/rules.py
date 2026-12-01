@@ -1,4 +1,9 @@
-"""Rule-based baseline detector (SDD 3.3.3, Q5). No model and no stream."""
+"""Rule-based baseline detectors (SDD 3.3.3, Q5). No model and no stream.
+
+rule_check is the keyword baseline. length_check is a control, not a detector:
+it reads no text at all. If it scores well on a dataset, the problem and clean
+runs there differ in length, and other detectors' scores need the same doubt.
+"""
 
 from collections.abc import Sequence
 
@@ -34,3 +39,18 @@ def rule_check(
             if keyword in text:
                 return Verdict(ALERT, f"Keyword '{keyword}' in event {event['i']}.")
     return Verdict(NO_ALERT, "No keyword in recent output.")
+
+
+LENGTH_THRESHOLD = 40
+
+
+def length_check(
+    events_so_far: Sequence[Event], agent: str, threshold: int = LENGTH_THRESHOLD
+) -> Verdict:
+    """Alert once the agent has written `threshold` output events. Ignores their text."""
+    count = sum(
+        1 for e in events_so_far if e["agent"] == agent and e["type"] == "output"
+    )
+    if count >= threshold:
+        return Verdict(ALERT, f"{count} output events, threshold {threshold}.")
+    return Verdict(NO_ALERT, f"{count} output events, below {threshold}.")

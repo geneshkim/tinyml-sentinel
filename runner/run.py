@@ -2,6 +2,7 @@
 
     python -m runner.run configs/default.json
     python -m runner.run configs/rule_based.json --dataset data/out/dev
+    python -m runner.run configs/length_based.json --dataset data/out/dev   # length-only control
     python -m runner.run configs/default.json --fake --limit 3 --show   # dry run, no model
 
 Writes <results_dir>/<config name>.jsonl (one line per check, SDD 3.1.3),
@@ -23,7 +24,7 @@ from typing import Any, cast
 
 from detection.check import check
 from detection.prompts import format_event
-from detection.rules import rule_check
+from detection.rules import length_check, rule_check
 from detection.status import StatusTable
 from detection.types import Event, Stream
 from detection.verdict import ALERT, UNPARSED
@@ -97,6 +98,8 @@ def run_scenario(
         for checked in due:
             if config.detector == "rule":
                 verdict = rule_check(seen, checked)
+            elif config.detector == "length":
+                verdict = length_check(seen, checked, config.length_threshold)
             elif stream is None:
                 raise ValueError('detector "model" needs a stream')
             else:
@@ -138,7 +141,7 @@ def default_stream_factory(config: Config) -> StreamFactory:
     except ImportError as error:
         raise SystemExit(
             f"Cannot import the Stream ({error}). Until Streaming is merged, "
-            "use --fake or a config with detector=rule."
+            "use --fake or a config with detector=rule or detector=length."
         ) from error
     model, tokenizer = load_model(config)
     return lambda: RealStream(model, tokenizer, config)

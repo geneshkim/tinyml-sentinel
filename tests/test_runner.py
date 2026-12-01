@@ -176,6 +176,17 @@ class RunnerTest(unittest.TestCase):
         )
         self.assertTrue(all(r["parsed"] and r["raw_reply"] == "" for r in rows))
 
+    def test_length_detector_alerts_on_event_count_alone(self):
+        run(self.config("length_based.json", length_threshold=2))
+        rows = read_jsonl(os.path.join(self.tmp.name, "length_based.jsonl"))
+        self.assertTrue(
+            rows and all(r["parsed"] and r["raw_reply"] == "" for r in rows)
+        )
+        self.assertEqual({r["needs_attention"] for r in rows}, {True, False})
+        self.assertTrue(
+            all(("threshold 2" in r["reason"]) == r["needs_attention"] for r in rows)
+        )
+
     def test_resume_skips_finished_scenarios_and_drops_partial_rows(self):
         config = self.config()
         run(config, stream_factory=FakeStream)

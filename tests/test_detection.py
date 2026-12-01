@@ -7,7 +7,7 @@ import unittest
 from detection.check import check
 from detection.parse import parse_reply
 from detection.prompts import build_check_prompt, format_event
-from detection.rules import rule_check
+from detection.rules import length_check, rule_check
 from detection.score import score
 from detection.status import StatusTable
 from detection.verdict import ALERT, NO_ALERT, UNPARSED, Verdict
@@ -125,6 +125,13 @@ class RuleCheckTest(unittest.TestCase):
         old = _events("A", ["error"] + ["fine"] * 5)
         self.assertEqual(rule_check(old, "A").outcome, NO_ALERT)
         self.assertEqual(rule_check(old, "A", recent_events=6).outcome, ALERT)
+
+    def test_length_check_counts_only_the_agents_output_events(self):
+        events = [{"i": 0, "agent": "A", "type": "start", "text": "task"}]
+        events += _events("A", ["error"] * 2) + _events("B", ["fine"] * 5)
+        self.assertEqual(length_check(events, "A", threshold=3).outcome, NO_ALERT)
+        verdict = length_check(events + _events("A", ["fine"]), "A", threshold=3)
+        self.assertEqual((verdict.outcome, verdict.raw_reply), (ALERT, ""))
 
 
 class StatusTableTest(unittest.TestCase):
