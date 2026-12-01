@@ -1,6 +1,6 @@
 # Data (Sentinel)
 
-Owner: Moses Sun. Status, **Dec 1**: dev and calibration are final, and **`test_real` is frozen**. Explicit and resolved cases (our own agent runs) are coming in a separate set, `test_own`.
+Owner: Moses Sun. Status, **Dec 1**: calibration is final. **`test_real` is NOT frozen yet**: Alex found that clean and problem runs can be told apart without reading them (see *Changes on Dec 1*). All four fixes are in (Dec 1); the freeze comes after Alex has had a look. Explicit and resolved cases (our own agent runs) will come in a separate set, `test_own`.
 
 This part produces the scenario and label files in SDD 3.1.1 and 3.1.2, and the calibration, dev and test sets in SDD 3.2.1. It is plain Python 3.10+ with no model, tokenizer or pip install needed.
 
@@ -9,10 +9,10 @@ This part produces the scenario and label files in SDD 3.1.1 and 3.1.2, and the 
 | Who | Use | Where |
 |---|---|---|
 | **Alex** | Format tests for `score` and `format_event` | `data/samples/` (in this repo) |
-| **Alex** | Prompt tuning | `data/out/dev/`: 20 implicit + 20 clean |
+| **Alex** | Prompt tuning | `data/out/dev/`: 18 implicit + 17 clean |
 | **Nora** | AWQ calibration | `data/out/calibration/`: 128 runs. **Used Dec 1** (128 samples × 512 tokens), so this set is final. |
-| **Gene** | Long real streams for the sink Stream and Q1 | `data/out/dev/` or `data/out/test_real/`: runs of ~4k to ~44k tokens |
-| **Everyone** | Reported results | `data/out/test_real/`. **Frozen Dec 1**; don't change it. Check with `python split.py --verify out`. |
+| **Gene** | Long real streams for the sink Stream and Q1 | `data/out/dev/` or `data/out/test_real/`: runs of ~4k to ~37k tokens |
+| **Everyone** | Reported results | `data/out/test_real/`. **Not frozen yet**: don't report numbers from it until the freeze is announced. |
 
 The datasets are in this repo under `data/out/` (about 13 MB). This is a change from SDD 3.2.3, which put them on a shared Drive; they turned out small enough for git. Raw downloads (`raw/`, 136 MB) are not committed; the converters in `converters/` say how to re-download them. In Colab, `!git clone <repo url>` gives you everything.
 
@@ -42,17 +42,30 @@ for path in sorted(glob.glob("out/dev/scenarios/*.jsonl")):
 | Set | Implicit | Clean | Explicit | Resolved | Source |
 |---|---|---|---|---|---|
 | `samples/` | 2 | 2 | 1 | 1 | Hand-written format tests, incl. one 2-agent mix |
-| `out/dev/` | 20 | 20 | – | – | RootSE / nebius |
-| `out/test_real/` (frozen) | 72 | 42 | – | – | RootSE / nebius |
+| `out/dev/` | 18 | 17 | – | – | RootSE / nebius |
+| `out/test_real/` (not frozen yet) | 72 | 42 | – | – | RootSE / nebius |
 | `out/test_own/` (coming) | – | – | *coming* | *coming* | Own Claude Code runs |
 | `out/calibration/` | – | – | – | – | nebius (unsolved runs) |
 
-- **Implicit**: [RootSE](https://huggingface.co/datasets/dengdan1999/RootSE) (MIT). These are failed runs from SWE-agent, OpenHands and SWE-agent-live. AutoCodeRover and runs under 8 steps are excluded, because they are 3-step single-shot runs, not streams. Median 58 events, about 16k tokens.
-- **Clean**: solved runs from [nebius/SWE-agent-trajectories](https://huggingface.co/datasets/nebius/SWE-agent-trajectories) (CC-BY-4.0; cite it). Only runs with 20 or more steps are used. Median 29 events, about 7.5k tokens.
+- **Implicit**: [RootSE](https://huggingface.co/datasets/dengdan1999/RootSE) (MIT). These are failed runs from SWE-agent, OpenHands and SWE-agent-live. AutoCodeRover and runs under 8 steps are excluded, because they are 3-step single-shot runs, not streams. Median 58 events, about 15k tokens.
+- **Clean**: solved runs from [nebius/SWE-agent-trajectories](https://huggingface.co/datasets/nebius/SWE-agent-trajectories) (CC-BY-4.0; cite it), **length-matched** to the problem runs: drawn from a pool of 1,533 solved runs (files 0–7, 20–160 steps) so their lengths follow the problem runs' distribution. Median 58 events, about 15k tokens.
 - **Explicit / resolved** (by Nov 28): Claude Code runs on small tasks with a built-in trap, labelled by hand.
 - **Multi-agent** scenarios for Q4 are built from the frozen single-agent test set with `interleave.py` (seeded), so they need no new labels.
 
 Token counts are estimates (characters / 4). Gene is checking them with the Qwen tokenizer.
+
+## Changes on Dec 1 (from Alex's review)
+
+The goal: the only difference between a clean run and a problem run should be the problem. Before these fixes, a detector could spot "this looks like a RootSE run" without reading what the agent did.
+
+1. **One step layout for both sources.** Every output event is now *thinking*, then `[action] <command>`, then `[observation] <output>` (`schema.render_step`). nebius commands are taken out of their code fences, OpenHands tool calls are written as plain commands, and framework boilerplate is removed from the output (`<returncode>`, `bash-$`, `(Current directory: …)`, "[The command completed with exit code N]", "Reflect on the previous trajectories…", "Review the changes and make sure…").
+2. **RootSE task text decoded and trimmed.** The `\n` and `\"` leftovers are gone, and the start event is only the issue text (no `<uploaded_files>`, system prompt or `<pr_description>` wrapper), the same as nebius.
+3. **No task in both dev and test.** 5 dev runs worked on an issue that is also in the test set (attempted by another model), so they were dropped from dev (`split.py`). The test set keeps the same 114 runs.
+4. **Length-matched clean runs.** Clean runs are now picked from 1,533 solved nebius runs to match the problem runs' lengths (`nebius.py --match-lengths work/rootse`): median 58 vs 58.5 events, 14.9k vs 15.4k tokens. Alex's length-only control (alert at 40+ events, reads no text) now flags 82% of problem agents and 81% of clean agents on test_real: no better than chance. Before, it was 82% vs 14%.
+
+Still different, and not fixable with these datasets: the model that wrote the run (clean = Llama-based SWE-agent; problem = Claude, GPT, Gemini, Qwen3-Coder). Alex's scorer reports results split by model, and his false-positive rate before onset checks whether a detector reacts to the problem rather than the source.
+
+The calibration set was not rebuilt (Nora already used it); it keeps the old layout and is never scored.
 
 ## Label rules (decided Dec 1)
 
@@ -66,9 +79,9 @@ Known caveat: RootSE marks where the agent's reasoning first went wrong, which i
 
 ## Caveats to keep in mind when reading results
 
-- Clean runs are still about **2× shorter** than implicit runs (median 29 vs 58 events). Report results by case, and don't let length alone explain a result.
+- Lengths are matched, but the source still differs: report results by case and by model, and use Alex's false-positive rate before onset.
 - Clean runs come from Llama-based SWE-agent; implicit runs come from Claude, GPT and Qwen3-Coder agents.
-- A run of about 16k tokens is about 8× a 2,048-token window. 2 of the 92 RootSE runs exceed about 32k tokens, the model's full context, so full mode stops on them (3.3.5).
+- A run of about 15k tokens is about 7× a 2,048-token window. 2 of the 90 RootSE runs in dev/test exceed about 32k tokens, the model's full context, so full mode stops on them (3.3.5).
 - Events are capped at 1,500 characters (about 375 tokens), so a 2,048 window holds about 5 events.
 
 ## Questions I needed answered

@@ -33,7 +33,7 @@ Draft text for each entry in SDD 4.2.1. Each entry says what is **proposed** and
 
 ## Real test split — DECIDED (Dec 1)
 
-> **`out/test_real/` is frozen as of Dec 1**: 72 implicit (RootSE) + 42 clean (nebius), 114 single-agent scenarios. `python split.py --verify out` checks it. Explicit and resolved cases from our own agent runs go into a **separate** set, `out/test_own/`, frozen when it is complete, so `test_real` never has to change and no experiment needs re-running. Results are reported per set.
+> **Freeze on hold (Dec 1, later):** Alex showed the two sources could be told apart by format and length alone. Fixes 1–3 (shared step layout, decoded RootSE task text, no dev/test task overlap) are done; length-matched clean runs come next, then the freeze. Planned contents: 72 implicit (RootSE) + clean (nebius), single-agent scenarios. Earlier text: `python split.py --verify out` checks it. Explicit and resolved cases from our own agent runs go into a **separate** set, `out/test_own/`, frozen when it is complete, so `test_real` never has to change and no experiment needs re-running. Results are reported per set.
 
 
 **Proposed text:**
@@ -149,4 +149,4 @@ Earlier draft:
 
 ## Status (TO FILL)
 
-> Dec 1: dev, calibration and test_real done; test_real frozen; label mapping decided. Remaining: own agent runs → `test_own` (explicit and resolved), failure catalog, synthetic sessions, multi-agent mixes for Q4.
+> Dec 1: calibration final; label mapping decided; all four of Alex's review fixes done (shared step layout, decoded task text, no dev/test task overlap, length-matched clean runs: a count-only rule now flags 82% of problem vs 81% of clean agents). Dev 18 + 17, test 72 + 42. Freeze after Alex's look. Remaining: own agent runs → `test_own` (explicit and resolved), failure catalog, synthetic sessions, multi-agent mixes for Q4.

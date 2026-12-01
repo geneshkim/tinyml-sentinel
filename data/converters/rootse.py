@@ -29,11 +29,12 @@ import argparse
 import glob
 import hashlib
 import json
+import re
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from schema import make_label, single_agent_events, write_dataset  # noqa: E402
+from schema import decode_text, make_label, unescape_text, render_step, single_agent_events, write_dataset  # noqa: E402
 
 FINISH_TEXT = "Agent submitted its changes."  # neutral: must not reveal pass/fail
 
@@ -59,22 +60,43 @@ def load_rows(path):
     return [r for r in rows if isinstance(r, dict) and "original_traj" in r]
 
 
-def step_text(step):
-    """One trajectory step -> one event text. TO CHECK: the field names on the
-    real data (print one with --inspect)."""
-    if isinstance(step, str):
-        return step
-    parts = []
-    # Some agents (AutoCodeRover) leave thought empty and write in response.
-    if not step.get("thought") and step.get("response"):
-        parts.append(str(step["response"]))
-    for key in ("thought", "action", "observation"):
-        val = step.get(key)
-        if val:
-            val = val if isinstance(val, str) else json.dumps(val)
-            parts.append(val if key == "thought" else f"[{key}] {val}")
-    return "\n".join(parts)
+def action_text(action):
+    """RootSE stores the command as a string (SWE-agent) or a tool call (OpenHands)."""
+    if isinstance(action, str):
+        return action
+    if isinstance(action, dict):
+        tool, args = action.get("tool", ""), dict(action.get("input") or {})
+        if tool == "execute_bash" and "command" in args:
+            return str(args["command"])
+        head = [tool] + [str(args.pop(k)) for k in ("command", "path") if k in args]
+        tail = [f"--{k} {v}" for k, v in args.items()]
+        return " ".join(head + tail)
+    return json.dumps(action) if action else ""
 
+
+def step_text(step):
+    """One trajectory step -> one event, in the shared layout (schema.render_step)."""
+    if isinstance(step, str):
+        return render_step(step)
+    thought = step.get("thought") or step.get("response") or ""
+    obs = step.get("observation") or ""
+    obs = obs if isinstance(obs, str) else json.dumps(obs)
+    return render_step(decode_text(thought) if thought.startswith('"') else thought,
+                       action_text(step.get("action")), obs)
+
+
+def task_text(prompt):
+    """Cut the agent's prompt down to the issue itself, like nebius.task_from_prompt.
+    SWE-agent prompts are JSON-encoded twice; OpenHands prompts carry a system prompt."""
+    text = decode_text(prompt)
+    for start, end in (("<pr_description>", "</pr_description>"),
+                       ("<issue_description>", "</issue_description>")):
+        if start in text:
+            text = text.split(start, 1)[1].split(end, 1)[0]
+            break
+    text = unescape_text(decode_text(text))
+    text = re.sub(r"^\s*Consider the following PR description:\s*", "", text)
+    return text.strip()
 
 def decisive_position(row, index_base=0):
     """Position (0-based) in original_traj of the step marked by failure_id.
@@ -86,6 +108,11 @@ def decisive_position(row, index_base=0):
     return int(fid) - index_base  # fallback when steps carry no index
 
 
+def task_id(instance_id):
+    """Same issue -> same id, whichever agent attempted it (dev/test overlap check)."""
+    return str(instance_id).replace("instance_", "").lower()
+
+
 def convert(row, mapping="decisive", k=0, index_base=0):
     agent_name = f"{row.get('agent', '?')}/{row.get('model', '?')}"
     # Short ids: Windows paths max out at 260 characters. The full ids are in meta.jsonl.
@@ -94,14 +121,15 @@ def convert(row, mapping="decisive", k=0, index_base=0):
     digest = hashlib.sha1(f"{row['instance_id']}|{agent_name}".encode()).hexdigest()[:6]
     sid = f"rootse_{inst}_{digest}"
     steps = [step_text(s) for s in row["original_traj"]]
-    events = single_agent_events(row.get("original_mission_prompt", ""), steps, FINISH_TEXT)
+    events = single_agent_events(task_text(row.get("original_mission_prompt", "")), steps, FINISH_TEXT)
     decisive_step = decisive_position(row, index_base)    # 0-based step position
     decisive_event = decisive_step + 1                     # event 0 is the start event
     from_event = decisive_event + (k if mapping == "plus_k" else 0)
     from_event = min(from_event, len(events) - 1)          # never past the finish event
     label = make_label(sid, "A", "implicit", from_event)
     meta = {"scenario": sid, "source": "rootse", "origin_id": f"rootse:{row['instance_id']}:{agent_name}",
-            "real": True, "case": "implicit", "instance_id": row["instance_id"], "agent_system": row.get("agent"), "model": row.get("model"),
+            "real": True, "case": "implicit", "instance_id": row["instance_id"],
+            "task_id": task_id(row["instance_id"]), "agent_system": row.get("agent"), "model": row.get("model"),
             "repo": row.get("repo"), "decisive_event": decisive_event, "n_events": len(events),
             "note": row.get("failure_reason", "")}
     return sid, events, [label], meta

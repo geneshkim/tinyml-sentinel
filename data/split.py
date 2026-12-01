@@ -35,6 +35,16 @@ def sha(path):
         return hashlib.sha256(f.read()).hexdigest()
 
 
+def task_key(meta):
+    """The issue a run works on, whichever agent or model attempted it."""
+    if meta.get("task_id"):
+        return str(meta["task_id"]).lower()
+    origin = meta.get("origin_id", meta["scenario"])
+    if isinstance(origin, str) and origin.count(":") >= 2:  # source:instance:model
+        return origin.split(":")[1].replace("instance_", "").lower()
+    return json.dumps(origin)
+
+
 def manifest(out):
     files = {}
     for root, _, names in os.walk(out):
@@ -93,6 +103,21 @@ def main():
                     counts[split][m.get("case", "?")] += 1
         if order:
             print(f"note: {len(order)} origins from {src} left unassigned")
+
+    # A task attempted by two agents must not be in dev and test at once (Alex,
+    # Dec 1). Drop such runs from dev; the test sets stay as assigned.
+    test_tasks = {task_key(m) for t in ("test_real", "test_synth") for m in buckets[t]["meta"]}
+    drop = {m["scenario"] for m in buckets["dev"]["meta"] if task_key(m) in test_tasks}
+    if drop:
+        dev = buckets["dev"]
+        dev["meta"] = [m for m in dev["meta"] if m["scenario"] not in drop]
+        dev["labels"] = [l for l in dev["labels"] if l["scenario"] not in drop]
+        dev["scenarios"] = [p for p in dev["scenarios"]
+                            if os.path.basename(p)[:-6] not in drop]
+        counts["dev"] = defaultdict(int)
+        for m in dev["meta"]:
+            counts["dev"][m.get("case", "?")] += 1
+        print(f"dropped {len(drop)} dev runs whose task is also in a test set: {sorted(drop)}")
 
     for split, b in buckets.items():
         if not b["meta"]:

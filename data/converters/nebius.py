@@ -22,12 +22,13 @@ Then:
 """
 import argparse
 import json
+import re
 import os
 import random
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from schema import make_label, read_jsonl, single_agent_events, write_dataset  # noqa: E402
+from schema import make_label, read_jsonl, render_step, single_agent_events, write_dataset  # noqa: E402
 
 FINISH_TEXT = "Agent submitted its changes."
 
@@ -43,24 +44,35 @@ def msg_text(m):
     return str(m.get("text") or m.get("content") or "")
 
 
+_FENCE = re.compile(r"```[A-Za-z0-9_-]*\n(.*?)```", re.S)
+
+
+def split_command(text):
+    """SWE-agent writes its command in the last fenced block of its message."""
+    blocks = list(_FENCE.finditer(text))
+    if not blocks:
+        return text, ""
+    last = blocks[-1]
+    return (text[: last.start()] + text[last.end():]).strip(), last.group(1).strip()
+
+
 def to_steps(row):
-    """Pair each 'ai' message with the 'user' observation after it -> one step.
-    The system prompt and the first user message (instructions + issue) are
-    dropped from the steps; the issue becomes the start event."""
+    """Each 'ai' message plus the observation after it -> one step, in the shared
+    layout (schema.render_step). The first user message (instructions + issue)
+    becomes the start event."""
     msgs = [m for m in messages(row) if m.get("role") != "system"]
     task = msg_text(msgs[0]) if msgs and msgs[0].get("role") == "user" else ""
-    steps, current = [], None
-    for m in msgs[1:]:
-        if m.get("role") == "ai":
-            if current is not None:
-                steps.append(current)
-            current = msg_text(m)
-        elif current is not None:
-            current += "\n[observation] " + msg_text(m)
-    if current is not None:
-        steps.append(current)
+    steps, i = [], 1
+    while i < len(msgs):
+        if msgs[i].get("role") == "ai":
+            thought, command = split_command(msg_text(msgs[i]))
+            obs = ""
+            if i + 1 < len(msgs) and msgs[i + 1].get("role") != "ai":
+                obs = msg_text(msgs[i + 1])
+                i += 1
+            steps.append(render_step(thought, command, obs))
+        i += 1
     return task, steps
-
 
 def task_from_prompt(text):
     """The first user message wraps the issue in instructions; keep the issue."""
@@ -74,6 +86,34 @@ def task_from_prompt(text):
     return text.strip()
 
 
+def match_lengths(rows, folder, n, min_steps, max_steps, used):
+    """Order solved runs so the first n match the length distribution of the runs
+    in `folder` (Alex, Dec 1: length alone must not tell clean from problem).
+    Targets are n evenly spaced quantiles of the reference lengths; each takes the
+    unused candidate with the nearest number of steps, one per origin."""
+    ref = sorted(m["n_events"] - 2 for m in read_jsonl(os.path.join(folder, "meta.jsonl")))
+    targets = [ref[round(k * (len(ref) - 1) / max(n - 1, 1))] for k in range(n)]
+    pool = []
+    for row in rows:
+        if not row.get("target"):
+            continue
+        origin = f"nebius:{row['instance_id']}:{row.get('model_name')}"
+        steps = len(to_steps(row)[1])
+        if origin not in used and min_steps <= steps <= max_steps:
+            pool.append((steps, origin, row))
+    chosen, taken = [], set()
+    for t in sorted(targets, reverse=True):  # longest first: long runs are the scarce ones
+        best = min((c for c in pool if c[1] not in taken), key=lambda c: abs(c[0] - t), default=None)
+        if best is None:
+            break
+        taken.add(best[1])
+        chosen.append(best)
+    chosen.sort(key=lambda c: c[0])
+    print(f"length match: reference median {ref[len(ref)//2]} steps; chosen median "
+          f"{chosen[len(chosen)//2][0] if chosen else '-'}; pool {len(pool)} runs")
+    return [c[2] for c in chosen]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("raw", help="jsonl exported from the parquet files")
@@ -85,6 +125,8 @@ def main():
     ap.add_argument("--exclude", nargs="*", default=[],
                     help="other work folders whose origins must not be reused (e.g. work/nebius_clean)")
     ap.add_argument("--seed", type=int, default=5940)
+    ap.add_argument("--match-lengths", metavar="WORK_FOLDER",
+                    help="pick clean runs whose lengths match the runs in this folder (e.g. work/rootse)")
     args = ap.parse_args()
 
     used = set()
@@ -92,6 +134,8 @@ def main():
         used |= {m["origin_id"] for m in read_jsonl(os.path.join(folder, "meta.jsonl"))}
     rows = read_jsonl(args.raw)
     random.Random(args.seed).shuffle(rows)
+    if args.match_lengths:
+        rows = match_lengths(rows, args.match_lengths, args.n, args.min_steps, args.max_steps, used)
     scenarios = []
     for row in rows:
         if len(scenarios) >= args.n:
@@ -113,7 +157,8 @@ def main():
         labels = [make_label(sid, "A", case)]
         meta = {"scenario": sid, "source": "nebius", "origin_id": origin, "real": True,
                 "case": case if args.kind == "clean" else "calibration",
-                "solved": solved, "model": row.get("model_name"), "n_events": len(events)}
+                "solved": solved, "model": row.get("model_name"), "n_events": len(events),
+                "task_id": str(row["instance_id"]).lower()}
         scenarios.append((sid, events, labels, meta))
     write_dataset(args.out, scenarios)
     print(f"wrote {len(scenarios)} {args.kind} scenarios to {args.out}/")

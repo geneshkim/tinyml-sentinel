@@ -5,6 +5,7 @@ Positions are always EVENT INDICES (the `i` field), never token counts.
 """
 import json
 import os
+import re
 
 # --- 3.1.1 Scenario events -------------------------------------------------
 EVENT_TYPES = ("start", "output", "finish")
@@ -38,6 +39,77 @@ def truncate(text, limit=MAX_EVENT_CHARS):
     head = int(limit * 0.7)
     tail = limit - head - 20
     return text[:head] + "\n...[truncated]...\n" + text[-tail:]
+
+
+# --- One step layout for every source (Alex, Dec 1) ---------------------------
+# A clean run and a problem run must differ only in the problem, never in how
+# the converter wrote them. Every output event from every source is:
+#     <thought>
+#     [action] <command>          (omitted when the step ran no command)
+#     [observation] <output>      (omitted when there is no output)
+# with agent-framework boilerplate removed from the output.
+_FENCE_LINE = re.compile(r"^\s*```[A-Za-z0-9_-]*\s*$", re.M)
+_OBS_NOISE = [
+    re.compile(r"<returncode>\s*-?\d+\s*</returncode>"),
+    re.compile(r"</?output>"),
+    re.compile(r"\[Python Interpreter:[^\]]*\]"),
+    re.compile(r"\[Command finished with exit code -?\d+\]"),
+    re.compile(r"\[The command completed with exit code -?\d+\.?[^\]]*\]"),
+    re.compile(r"\(Open file:[^)]*\)\s*"),
+    re.compile(r"\(Current directory:[^)]*\)\s*"),
+    re.compile(r"^\s*bash-\$\s*$", re.M),
+    re.compile(r"(Please )?[Rr]eview the changes and make sure[^\n]*?Edit the file again if necessary\.?"),
+]
+
+
+def decode_text(text):
+    """Undo JSON-string encoding left in some dataset fields ("\\n", '\\"')."""
+    text = (text or "").strip()
+    for _ in range(3):
+        if len(text) > 1 and text[0] == '"' and text[-1] == '"':
+            try:
+                text = json.loads(text).strip()
+                continue
+            except ValueError:
+                pass
+        break
+    return text
+
+
+def unescape_text(text):
+    """Text that still carries JSON escapes (\\n, \\", \\t) where it should carry
+    real characters; e.g. SWE-bench Pro tasks, which are several quoted strings
+    joined together, so one json.loads cannot decode them."""
+    if text.count("\\n") <= text.count("\n"):
+        return text
+    text = (text.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\t", "\t")
+                .replace('\\"', '"').replace("\\\\", "\\"))
+    # drop the quotes that wrapped each piece
+    text = re.sub(r'(^|\n)"', r"\1", text)
+    text = re.sub(r'"(\n|$)', r"\1", text)
+    return text
+
+
+def clean_observation(text):
+    text = (text or "").replace("\r\n", "\n")
+    cut = text.find("Reflect on the previous trajectories")
+    if cut != -1:
+        text = text[:cut]
+    for pat in _OBS_NOISE:
+        text = pat.sub("", text)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def render_step(thought, command="", observation=""):
+    thought = _FENCE_LINE.sub("", (thought or "")).strip()
+    parts = [thought] if thought else []
+    command = (command or "").strip()
+    if command:
+        parts.append(f"[action] {command}")
+    observation = clean_observation(observation)
+    if observation:
+        parts.append(f"[observation] {observation}")
+    return "\n".join(parts)
 
 
 def approx_tokens(text):
