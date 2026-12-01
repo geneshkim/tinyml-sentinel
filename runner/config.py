@@ -1,0 +1,81 @@
+"""Config files (SDD 3.1.4): one JSON file per experiment.
+
+An experiment file holds only the fields it changes. Everything else comes from
+`default.json` in the same folder, so each experiment visibly changes one thing.
+"""
+
+import json
+import os
+from dataclasses import asdict, dataclass, fields
+from typing import Any
+
+
+@dataclass(frozen=True)
+class Config:
+    """Settings for one experiment run."""
+
+    name: str  # taken from the file name; names the result files
+    # SDD 3.1.4
+    model: str  # FP16 base model: Hub id or local folder
+    precision: str  # fp16 | awq4
+    cache_mode: str  # full | sink | reread
+    n_sinks: int  # 0 turns sinks off
+    window: int  # recent tokens kept
+    check_every: int  # events between checks
+    dataset: str  # folder with scenarios/ and labels.jsonl
+    # 4-bit AWQ checkpoint, used when precision is awq4: Hub id or local folder
+    awq_model: str = "Qwen2.5-1.5B-Instruct-AWQ-W4A16"
+    # Detection and runner settings
+    detector: str = "model"  # model | rule
+    max_new_tokens: int = 48
+    retry_unparsed: bool = False
+    sticky_flags: bool = True
+    # Above this unparsed rate the summary marks the run invalid.
+    max_unparsed_rate: float | None = None
+    results_dir: str = "results"
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+_CHOICES: dict[str, tuple[str, ...]] = {
+    "precision": ("fp16", "awq4"),
+    "cache_mode": ("full", "sink", "reread"),
+    "detector": ("model", "rule"),
+}
+
+
+def _read(path: str) -> dict[str, Any]:
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def load_config(path: str, **overrides: Any) -> Config:
+    """Load an experiment config on top of ``default.json`` in the same folder.
+
+    Args:
+        path: The experiment's JSON file. Its name becomes ``Config.name``.
+        **overrides: Field values that replace the file's. None is ignored.
+
+    Raises:
+        ValueError: On an unknown field or a value outside its choices.
+    """
+    values: dict[str, Any] = {}
+    default_path = os.path.join(os.path.dirname(os.path.abspath(path)), "default.json")
+    if os.path.exists(default_path) and os.path.abspath(path) != default_path:
+        values.update(_read(default_path))
+    values.update(_read(path))
+    values.update({k: v for k, v in overrides.items() if v is not None})
+    values["name"] = os.path.splitext(os.path.basename(path))[0]
+
+    known = {f.name for f in fields(Config)}
+    unknown = sorted(set(values) - known)
+    if unknown:
+        raise ValueError(f"{path}: unknown config field(s) {unknown}")
+    config = Config(**values)
+    for field, choices in _CHOICES.items():
+        if getattr(config, field) not in choices:
+            raise ValueError(f"{path}: {field} must be one of {choices}")
+    if config.check_every < 1:
+        raise ValueError(f"{path}: check_every must be at least 1")
+    return config
