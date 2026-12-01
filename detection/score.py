@@ -10,9 +10,15 @@ It imports no model, stream or detector code, so it runs on hand-made files.
 
 How a parsed check is counted:
   agent needs attention, check at or after from_event:  alert = TP, no alert = FN
-  agent needs attention, check before from_event:       alert = early alert, no alert = ignored
+  agent needs attention, check before from_event:       alert = early alert, no alert = early no-alert
   resolved or clean agent:                               alert = FP, no alert = TN
 Unparsed checks count only towards unparsed_rate.
+
+Checks before from_event are negatives from the same source as the positives:
+the agent has not gone wrong yet. false_positive_rate_before_onset is the share
+of them that alerted. Compare it with false_positive_rate on clean agents: when
+clean and problem runs come from different datasets, a detector can tell them
+apart by source, and only this rate shows whether it reacts to the problem.
 
 Headline metrics follow the SDD placeholder: precision and false_positive_rate
 are per check; recall and detection_delay are per agent per scenario. The other
@@ -49,13 +55,16 @@ def _block(
     rows: Sequence[Row], labels: dict[Key, Row], early_alert: str
 ) -> dict[str, Any]:
     """Metrics for a set of result rows. `labels` maps (scenario, agent) to its label."""
-    tp = fn = fp = tn = early = unparsed = 0
+    tp = fn = fp = tn = early = early_quiet = unparsed = 0
     # needs-attention agent -> event of its first alert at or after from_event
     first_hit: dict[Key, int] = {}
     # resolved or clean agents with at least one alert
     alerted: set[Key] = set()
     seen_pos: set[Key] = set()
     seen_neg: set[Key] = set()
+    # needs-attention agents checked / alerted before from_event
+    seen_early: set[Key] = set()
+    alerted_early: set[Key] = set()
 
     for row in rows:
         key = (row["scenario"], row["agent"])
@@ -72,8 +81,13 @@ def _block(
                     first_hit[key] = min(row["event"], first_hit.get(key, row["event"]))
                 else:
                     fn += 1
-            elif alert:
-                early += 1
+            else:
+                seen_early.add(key)
+                if alert:
+                    early += 1
+                    alerted_early.add(key)
+                else:
+                    early_quiet += 1
         elif alert:
             fp += 1
             alerted.add(key)
@@ -90,6 +104,10 @@ def _block(
         "unparsed_rate": _ratio(unparsed, len(rows)),
         "recall_per_check": _ratio(tp, tp + fn),
         "false_positive_rate_per_agent": _ratio(len(alerted), len(seen_neg)),
+        "false_positive_rate_before_onset": _ratio(early, early + early_quiet),
+        "false_positive_rate_before_onset_per_agent": _ratio(
+            len(alerted_early), len(seen_early)
+        ),
         "detection_delay_median": statistics.median(delays) if delays else None,
         "counts": {
             "checks": len(rows),
@@ -99,6 +117,9 @@ def _block(
             "fp": fp,
             "tn": tn,
             "early_alerts": early,
+            "early_no_alerts": early_quiet,
+            "agents_checked_before_onset": len(seen_early),
+            "agents_alerted_before_onset": len(alerted_early),
             "agents_needing_attention": len(seen_pos),
             "agents_detected": len(first_hit),
             "agents_not_needing_attention": len(seen_neg),
@@ -144,7 +165,8 @@ def score(
             from_event counts towards precision. "fp" counts it as a false
             positive; "ignore" leaves it out. It never counts towards
             false_positive_rate, which is measured on resolved and clean agents
-            only (SDD Section 8).
+            only (SDD Section 8); it is reported on its own as
+            false_positive_rate_before_onset.
         meta_path: The dataset's meta.jsonl. When given, the result also has
             "by_group".
         group_by: The meta field to group by. The default is the model that

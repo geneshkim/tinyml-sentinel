@@ -1,5 +1,7 @@
+import json
 import os
 import sys
+import tempfile
 import unittest
 
 from detection.check import check
@@ -162,6 +164,66 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual(overall["false_positive_rate_per_agent"], 1.0)
         self.assertEqual(overall["detection_delay"], 7)  # first hit at 12, from_event 5
         self.assertEqual(overall["unparsed_rate"], 1 / 10)
+
+    def test_checks_before_onset_are_scored_as_same_source_negatives(self):
+        out = score(self.results, self.labels)
+        self.assertEqual(
+            out["overall"]["false_positive_rate_before_onset"], 1.0
+        )  # s1/A at event 4
+        self.assertEqual(out["overall"]["counts"]["agents_checked_before_onset"], 1)
+        self.assertIsNone(
+            out["by_case"]["explicit"]["false_positive_rate_before_onset"]
+        )  # no check before 3
+        self.assertIsNone(out["by_case"]["clean"]["false_positive_rate_before_onset"])
+        with tempfile.TemporaryDirectory() as tmp:
+            labels, results = (
+                os.path.join(tmp, "labels.jsonl"),
+                os.path.join(tmp, "results.jsonl"),
+            )
+            with open(labels, "w") as f:
+                for scenario in ("s1", "s2"):
+                    f.write(
+                        json.dumps(
+                            {
+                                "scenario": scenario,
+                                "agent": "A",
+                                "case": "implicit",
+                                "needs_attention": True,
+                                "from_event": 20,
+                            }
+                        )
+                        + "\n"
+                    )
+            checks = [
+                ("s1", 5, False),
+                ("s1", 10, True),
+                ("s1", 15, True),
+                ("s1", 20, True),
+                ("s2", 5, False),
+                ("s2", 10, None),
+                ("s2", 25, False),
+            ]
+            with open(results, "w") as f:
+                for scenario, event, alert in checks:
+                    f.write(
+                        json.dumps(
+                            {
+                                "scenario": scenario,
+                                "event": event,
+                                "agent": "A",
+                                "needs_attention": alert,
+                                "parsed": alert is not None,
+                            }
+                        )
+                        + "\n"
+                    )
+            implicit = score(results, labels)["by_case"]["implicit"]
+        self.assertEqual(
+            implicit["false_positive_rate_before_onset"], 2 / 4
+        )  # unparsed left out
+        self.assertEqual(implicit["false_positive_rate_before_onset_per_agent"], 1 / 2)
+        self.assertEqual(implicit["counts"]["early_no_alerts"], 2)
+        self.assertIsNone(implicit["false_positive_rate"])
 
     def test_early_alert_can_be_ignored(self):
         overall = score(self.results, self.labels, early_alert="ignore")["overall"]
