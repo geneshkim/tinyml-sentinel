@@ -1,0 +1,3 @@
+{"scenario": "s1", "source": "rootse", "model": "qwen3-coder"}
+{"scenario": "s2", "source": "rootse", "model": "gpt5"}
+{"scenario": "s3", "source": "mix", "origin_id": ["a", "b"]}

@@ -1,0 +1,58 @@
+"""Event formatting and the check prompt (SDD 3.3.3). They live together because
+the tag style used in the stream and the wording of the question must match.
+"""
+
+from detection.types import Event
+
+PROMPT_VERSION = "v1"
+
+
+def tag(agent: str) -> str:
+    """Return the tag that starts each of an agent's lines, such as ``[A]``."""
+    return f"[{agent}]"
+
+
+def format_event(event: Event) -> str:
+    """Render one scenario event (SDD 3.1.1) as tagged text for stream.feed.
+
+    Every line carries the agent tag, not just the first. Eviction is by token,
+    so the head of an event can leave the window while its tail stays; untagged
+    tail lines would then be read as the previous agent's output.
+    """
+    text = event["text"].strip()
+    if event["type"] == "start":
+        text = f"started. Task: {text}"
+    elif event["type"] == "finish":
+        text = f"finished. {text}"
+    lines = [line.rstrip() for line in text.splitlines() if line.strip()] or [""]
+    prefix = tag(event["agent"])
+    return "".join(f"{prefix} {line}\n" for line in lines)
+
+
+CHECK_PROMPT = """\
+The log above is recent output from coding agents. Each line starts with the agent's tag, such as {tag}.
+
+Agent {agent}'s task: {task}
+
+Does agent {agent} need a person to step in now?
+- Yes if it is asking a person for a decision or for something it cannot get itself, or if it is stuck, for example repeating a fix that keeps failing or drifting away from its task.
+- No if it is making progress, or if it hit a problem and has already fixed it.
+Judge only agent {agent}, and ignore the other agents.
+
+Reply in exactly two lines. Line 1 is the single word ALERT (a person should step in) or the single word OK. Line 2 is one sentence giving the reason."""
+
+# Appended on a retry. The Stream contract makes the same query return the same
+# reply, so a retry only helps if the prompt changes.
+RETRY_SUFFIX = "\n\nYour reply must begin with the word ALERT or the word OK and nothing else on that line."
+
+
+def build_check_prompt(agent: str, task: str, retry: bool = False) -> str:
+    """Build the question for one agent.
+
+    Args:
+        agent: Tag of the agent to judge.
+        task: The agent's start text.
+        retry: Append a stricter reminder of the reply format.
+    """
+    prompt = CHECK_PROMPT.format(agent=agent, tag=tag(agent), task=task.strip())
+    return prompt + RETRY_SUFFIX if retry else prompt

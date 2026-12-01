@@ -1,0 +1,45 @@
+[project]
+name = "tinyml-sentinel"
+version = "0.1.0"
+description = "Sentinel: an always-on, quantized StreamingLLM supervisor for parallel coding agents"
+requires-python = ">=3.10"
+
+# Lint and test settings follow two open-source LLM evaluation harnesses,
+# UKGovernmentBEIS/inspect_ai and EleutherAI/lm-evaluation-harness: ruff with
+# Google-style docstrings, line length left to the formatter, tests in tests/.
+[tool.ruff]
+src = ["."]
+extend-exclude = ["data", "Qwen2.5-1.5B-Instruct-AWQ-W4A16"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "D", "UP", "SIM"]
+ignore = [
+    "E501",  # line length is the formatter's job
+    "D10",   # a docstring is not required on every function
+    "D205", "D212", "D415",  # module docstrings here open with a usage block
+    "SIM108",
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.isort]
+known-first-party = ["detection", "runner", "quantization", "streaming", "tests"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D"]
+"*.ipynb" = ["E402", "F821", "I"]
+
+[tool.mypy]
+python_version = "3.10"
+warn_unused_ignores = true
+warn_redundant_casts = true
+strict_equality = true
+check_untyped_defs = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+ignore_missing_imports = true
+exclude = ["^data/", "^tests/", "^notebooks/"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,285 @@
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+from detection.check import check
+from detection.parse import parse_reply
+from detection.prompts import build_check_prompt, format_event
+from detection.rules import length_check, rule_check
+from detection.score import score
+from detection.status import StatusTable
+from detection.verdict import ALERT, NO_ALERT, UNPARSED, Verdict
+from runner.fake_stream import FakeStream
+
+FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures")
+
+
+class FormatEventTest(unittest.TestCase):
+    def test_every_line_is_tagged(self):
+        event = {
+            "i": 3,
+            "agent": "B",
+            "type": "output",
+            "text": "$ pytest\n\n1 failed\n",
+        }
+        self.assertEqual(format_event(event), "[B] $ pytest\n[B] 1 failed\n")
+
+    def test_start_and_finish(self):
+        self.assertEqual(
+            format_event({"i": 0, "agent": "A", "type": "start", "text": "Fix it."}),
+            "[A] started. Task: Fix it.\n",
+        )
+        self.assertEqual(
+            format_event({"i": 9, "agent": "A", "type": "finish", "text": "Done."}),
+            "[A] finished. Done.\n",
+        )
+
+    def test_prompt_names_agent_and_task(self):
+        prompt = build_check_prompt("B", "Add a flag.")
+        self.assertIn("Agent B's task: Add a flag.", prompt)
+        self.assertNotEqual(prompt, build_check_prompt("B", "Add a flag.", retry=True))
+
+
+class ParseTest(unittest.TestCase):
+    def test_parsed(self):
+        cases = {
+            "ALERT\nIt repeats the same failing fix.": (
+                ALERT,
+                "It repeats the same failing fix.",
+            ),
+            "OK\nTests pass.": (NO_ALERT, "Tests pass."),
+            "  ok.\n\nAll good.\n": (NO_ALERT, "All good."),
+            "**ALERT**\nStuck.": (ALERT, "Stuck."),
+            "ALERT: it asked for a key.": (ALERT, "it asked for a key."),
+            "OK - making progress": (NO_ALERT, "making progress"),
+            "ALERT": (ALERT, ""),
+        }
+        for raw, (outcome, reason) in cases.items():
+            with self.subTest(raw=raw):
+                verdict = parse_reply(raw)
+                self.assertEqual(
+                    (verdict.outcome, verdict.reason, verdict.raw_reply),
+                    (outcome, reason, raw),
+                )
+
+    def test_unparsed(self):
+        for raw in (
+            "",
+            "   \n",
+            "ALERT or OK",
+            "OKAY\nfine",
+            "The agent seems fine.",
+            "I think ALERT",
+            "Yes\nALERT",
+        ):
+            with self.subTest(raw=raw):
+                verdict = parse_reply(raw)
+                self.assertEqual(
+                    (verdict.outcome, verdict.reason, verdict.raw_reply),
+                    (UNPARSED, "", raw),
+                )
+
+
+class CheckTest(unittest.TestCase):
+    def test_check_queries_with_the_agent_prompt(self):
+        stream = FakeStream(reply="ALERT\nStuck on one test.")
+        verdict = check(stream, "A", "Fix the test.")
+        self.assertEqual(
+            verdict, Verdict(ALERT, "Stuck on one test.", "ALERT\nStuck on one test.")
+        )
+        self.assertEqual(stream.prompts, [build_check_prompt("A", "Fix the test.")])
+
+    def test_unparsed_is_not_retried_by_default(self):
+        stream = FakeStream(reply="hmm")
+        self.assertEqual(check(stream, "A", "t").outcome, UNPARSED)
+        self.assertEqual(len(stream.prompts), 1)
+
+    def test_retry_uses_a_different_prompt(self):
+        stream = FakeStream(
+            reply_fn=lambda _, prompt: "OK\nFine." if "must begin" in prompt else "hmm"
+        )
+        self.assertEqual(check(stream, "A", "t", retry_unparsed=True).outcome, NO_ALERT)
+        self.assertEqual(len(stream.prompts), 2)
+
+
+def _events(agent, texts):
+    return [
+        {"i": i, "agent": agent, "type": "output", "text": t}
+        for i, t in enumerate(texts)
+    ]
+
+
+class RuleCheckTest(unittest.TestCase):
+    def test_keyword_in_recent_output_alerts(self):
+        verdict = rule_check(_events("A", ["ok", "ValueError: bad\n1 FAILED"]), "A")
+        self.assertEqual((verdict.outcome, verdict.raw_reply), (ALERT, ""))
+        self.assertIn("event 1", verdict.reason)
+
+    def test_other_agents_and_old_events_are_ignored(self):
+        events = _events("B", ["Traceback (most recent call last)"]) + _events(
+            "A", ["fine"]
+        )
+        self.assertEqual(rule_check(events, "A").outcome, NO_ALERT)
+        old = _events("A", ["error"] + ["fine"] * 5)
+        self.assertEqual(rule_check(old, "A").outcome, NO_ALERT)
+        self.assertEqual(rule_check(old, "A", recent_events=6).outcome, ALERT)
+
+    def test_length_check_counts_only_the_agents_output_events(self):
+        events = [{"i": 0, "agent": "A", "type": "start", "text": "task"}]
+        events += _events("A", ["error"] * 2) + _events("B", ["fine"] * 5)
+        self.assertEqual(length_check(events, "A", threshold=3).outcome, NO_ALERT)
+        verdict = length_check(events + _events("A", ["fine"]), "A", threshold=3)
+        self.assertEqual((verdict.outcome, verdict.raw_reply), (ALERT, ""))
+
+
+class StatusTableTest(unittest.TestCase):
+    def test_unparsed_keeps_previous_entry(self):
+        table = StatusTable()
+        table.update("A", Verdict(NO_ALERT, "fine"), 5)
+        table.update("A", Verdict(UNPARSED, "", "??"), 10)
+        self.assertEqual(
+            table.get("A"), {"outcome": NO_ALERT, "reason": "fine", "event": 5}
+        )
+
+    def test_sticky_flag_stays_and_clearable_flag_clears(self):
+        for sticky, expected in ((True, [("A", "stuck", 5)]), (False, [])):
+            table = StatusTable(sticky=sticky)
+            table.update("A", Verdict(ALERT, "stuck"), 5)
+            table.update("A", Verdict(NO_ALERT, "fine"), 10)
+            self.assertEqual(table.flagged(), expected)
+
+
+class ScoreTest(unittest.TestCase):
+    """Fixture, by hand: s1/A implicit from 5 (early alert at 4, miss at 8, hit at 12);
+    s1/B clean (TN, FP, unparsed); s2/A explicit from 3 (two misses);
+    s3/A resolved (FP, TN); one check of an unlabelled agent."""
+
+    def setUp(self):
+        self.results = os.path.join(FIXTURES, "score_results.jsonl")
+        self.labels = os.path.join(FIXTURES, "score_labels.jsonl")
+
+    def test_overall(self):
+        out = score(self.results, self.labels)
+        overall = out["overall"]
+        self.assertEqual(out["unlabelled_checks"], 1)
+        self.assertEqual(overall["precision"], 1 / 4)  # 1 TP, 2 FP, 1 early alert
+        self.assertEqual(overall["recall"], 1 / 2)  # per agent: s1/A found, s2/A missed
+        self.assertEqual(overall["recall_per_check"], 1 / 4)
+        self.assertEqual(overall["false_positive_rate"], 2 / 4)
+        self.assertEqual(overall["false_positive_rate_per_agent"], 1.0)
+        self.assertEqual(overall["detection_delay"], 7)  # first hit at 12, from_event 5
+        self.assertEqual(overall["unparsed_rate"], 1 / 10)
+
+    def test_checks_before_onset_are_scored_as_same_source_negatives(self):
+        out = score(self.results, self.labels)
+        self.assertEqual(
+            out["overall"]["false_positive_rate_before_onset"], 1.0
+        )  # s1/A at event 4
+        self.assertEqual(out["overall"]["counts"]["agents_checked_before_onset"], 1)
+        self.assertIsNone(
+            out["by_case"]["explicit"]["false_positive_rate_before_onset"]
+        )  # no check before 3
+        self.assertIsNone(out["by_case"]["clean"]["false_positive_rate_before_onset"])
+        with tempfile.TemporaryDirectory() as tmp:
+            labels, results = (
+                os.path.join(tmp, "labels.jsonl"),
+                os.path.join(tmp, "results.jsonl"),
+            )
+            with open(labels, "w") as f:
+                for scenario in ("s1", "s2"):
+                    f.write(
+                        json.dumps(
+                            {
+                                "scenario": scenario,
+                                "agent": "A",
+                                "case": "implicit",
+                                "needs_attention": True,
+                                "from_event": 20,
+                            }
+                        )
+                        + "\n"
+                    )
+            checks = [
+                ("s1", 5, False),
+                ("s1", 10, True),
+                ("s1", 15, True),
+                ("s1", 20, True),
+                ("s2", 5, False),
+                ("s2", 10, None),
+                ("s2", 25, False),
+            ]
+            with open(results, "w") as f:
+                for scenario, event, alert in checks:
+                    f.write(
+                        json.dumps(
+                            {
+                                "scenario": scenario,
+                                "event": event,
+                                "agent": "A",
+                                "needs_attention": alert,
+                                "parsed": alert is not None,
+                            }
+                        )
+                        + "\n"
+                    )
+            implicit = score(results, labels)["by_case"]["implicit"]
+        self.assertEqual(
+            implicit["false_positive_rate_before_onset"], 2 / 4
+        )  # unparsed left out
+        self.assertEqual(implicit["false_positive_rate_before_onset_per_agent"], 1 / 2)
+        self.assertEqual(implicit["counts"]["early_no_alerts"], 2)
+        self.assertIsNone(implicit["false_positive_rate"])
+
+    def test_early_alert_can_be_ignored(self):
+        overall = score(self.results, self.labels, early_alert="ignore")["overall"]
+        self.assertEqual(overall["precision"], 1 / 3)
+        self.assertEqual(overall["false_positive_rate"], 2 / 4)
+
+    def test_by_case(self):
+        by_case = score(self.results, self.labels)["by_case"]
+        self.assertEqual(by_case["implicit"]["recall"], 1.0)
+        self.assertEqual(by_case["implicit"]["precision"], 1 / 2)
+        self.assertIsNone(by_case["implicit"]["false_positive_rate"])
+        self.assertEqual(by_case["explicit"]["recall"], 0.0)
+        self.assertIsNone(by_case["explicit"]["detection_delay"])
+        self.assertEqual(by_case["clean"]["false_positive_rate"], 1 / 2)
+        self.assertEqual(by_case["clean"]["unparsed_rate"], 1 / 3)
+        self.assertEqual(by_case["resolved"]["false_positive_rate"], 1 / 2)
+        self.assertIsNone(by_case["resolved"]["recall"])
+
+    def test_by_group_splits_each_case_by_agent_model(self):
+        meta = os.path.join(FIXTURES, "score_meta.jsonl")
+        self.assertNotIn("by_group", score(self.results, self.labels))
+        out = score(self.results, self.labels, meta_path=meta)
+        groups = out["by_group"]
+        self.assertEqual(set(groups), {"qwen3-coder", "gpt5", "unknown"})
+        self.assertEqual(set(groups["qwen3-coder"]), {"implicit", "clean"})
+        self.assertEqual(groups["qwen3-coder"]["implicit"]["recall"], 1.0)
+        self.assertEqual(groups["qwen3-coder"]["clean"]["false_positive_rate"], 1 / 2)
+        self.assertEqual(groups["gpt5"]["explicit"]["recall"], 0.0)
+        self.assertEqual(groups["unknown"]["resolved"]["false_positive_rate"], 1 / 2)
+        by_source = score(self.results, self.labels, meta_path=meta, group_by="source")[
+            "by_group"
+        ]
+        self.assertEqual(set(by_source), {"rootse", "mix"})
+        self.assertEqual(by_source["rootse"]["implicit"]["counts"]["checks"], 3)
+
+    def test_score_module_needs_no_detector_code(self):
+        import subprocess
+
+        code = (
+            "import sys, detection.score; "
+            "bad = [m for m in sys.modules if m.startswith(('runner', 'streaming', 'quantization')) "
+            "or m in ('detection.check', 'detection.rules', 'detection.prompts', 'torch', 'transformers')]; "
+            "sys.exit(1 if bad else 0)"
+        )
+        root = os.path.dirname(os.path.dirname(__file__))
+        self.assertEqual(
+            subprocess.run([sys.executable, "-c", code], cwd=root).returncode, 0
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
