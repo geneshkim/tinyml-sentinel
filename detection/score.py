@@ -1,6 +1,10 @@
 """Scoring (SDD 3.3.4). Reads one result file and one label file, nothing else.
 
     python -m detection.score results/default.jsonl data/out/dev/labels.jsonl
+    python -m detection.score results/default.jsonl data/out/dev/labels.jsonl --meta data/out/dev/meta.jsonl
+
+With --meta it also reads the dataset's meta.jsonl and adds a breakdown by the
+model that wrote each run (or another meta field, with --group-by).
 
 It imports no model, stream or detector code, so it runs on hand-made files.
 
@@ -25,6 +29,7 @@ from typing import Any
 
 CASES = ("explicit", "implicit", "resolved", "clean")
 EARLY_ALERT_MODES = ("fp", "ignore")
+UNKNOWN_GROUP = "unknown"
 
 Row = dict[str, Any]
 Key = tuple[str, str]
@@ -127,6 +132,8 @@ def score(
     results_path: str,
     labels_path: str,
     early_alert: str = "fp",
+    meta_path: str | None = None,
+    group_by: str = "model",
 ) -> dict[str, Any]:
     """Score one result file against a label file.
 
@@ -138,9 +145,15 @@ def score(
             positive; "ignore" leaves it out. It never counts towards
             false_positive_rate, which is measured on resolved and clean agents
             only (SDD Section 8).
+        meta_path: The dataset's meta.jsonl. When given, the result also has
+            "by_group".
+        group_by: The meta field to group by. The default is the model that
+            wrote the run. A scenario whose meta lacks the field, such as an
+            interleaved one, is grouped as "unknown".
 
     Returns:
-        A dict with "overall" and "by_case".
+        A dict with "overall", "by_case" and, with meta_path, "by_group": for
+        each group, metrics for each case that group has.
 
     Raises:
         ValueError: If early_alert is not "fp" or "ignore".
@@ -167,6 +180,23 @@ def score(
         out["by_case"][case] = _case_block(
             [r for r in rows if case_of(r) == case], labels, early_alert, case
         )
+
+    if meta_path is not None:
+        group_of = {m["scenario"]: m.get(group_by) for m in _read_jsonl(meta_path)}
+        grouped: dict[str, dict[str, list[Row]]] = {}
+        for row in rows:
+            group = group_of.get(row["scenario"])
+            if not isinstance(group, str):
+                group = UNKNOWN_GROUP
+            grouped.setdefault(group, {}).setdefault(case_of(row), []).append(row)
+        out["group_by"] = group_by
+        out["by_group"] = {
+            group: {
+                case: _case_block(case_rows, labels, early_alert, case)
+                for case, case_rows in sorted(by_case.items())
+            }
+            for group, by_case in sorted(grouped.items())
+        }
     return out
 
 
@@ -182,11 +212,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="leave alerts before from_event out of precision",
     )
+    parser.add_argument(
+        "--meta", help="the dataset's meta.jsonl, to add a breakdown by group"
+    )
+    parser.add_argument(
+        "--group-by", default="model", help="meta field to group by (default: model)"
+    )
     args = parser.parse_args(argv)
     out = score(
         args.results,
         args.labels,
         "ignore" if args.ignore_early else "fp",
+        meta_path=args.meta,
+        group_by=args.group_by,
     )
     print(json.dumps(out, indent=2))
     return 0

@@ -180,6 +180,23 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual(by_case["resolved"]["false_positive_rate"], 1 / 2)
         self.assertIsNone(by_case["resolved"]["recall"])
 
+    def test_by_group_splits_each_case_by_agent_model(self):
+        meta = os.path.join(FIXTURES, "score_meta.jsonl")
+        self.assertNotIn("by_group", score(self.results, self.labels))
+        out = score(self.results, self.labels, meta_path=meta)
+        groups = out["by_group"]
+        self.assertEqual(set(groups), {"qwen3-coder", "gpt5", "unknown"})
+        self.assertEqual(set(groups["qwen3-coder"]), {"implicit", "clean"})
+        self.assertEqual(groups["qwen3-coder"]["implicit"]["recall"], 1.0)
+        self.assertEqual(groups["qwen3-coder"]["clean"]["false_positive_rate"], 1 / 2)
+        self.assertEqual(groups["gpt5"]["explicit"]["recall"], 0.0)
+        self.assertEqual(groups["unknown"]["resolved"]["false_positive_rate"], 1 / 2)
+        by_source = score(self.results, self.labels, meta_path=meta, group_by="source")[
+            "by_group"
+        ]
+        self.assertEqual(set(by_source), {"rootse", "mix"})
+        self.assertEqual(by_source["rootse"]["implicit"]["counts"]["checks"], 3)
+
     def test_score_module_needs_no_detector_code(self):
         import subprocess
 
