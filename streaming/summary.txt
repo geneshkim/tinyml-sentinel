@@ -233,11 +233,16 @@ Our K/V tensors remain activation tensors, not four-bit weights. The
 expected KV byte count is the same for original and AWQ models at equal
 activation dtype and capacity.
 
-Load either the original model ID or the saved AWQ directory using
-AutoModelForCausalLM.from_pretrained, dtype='auto', device_map='cuda',
-attn_implementation='eager'. This is the team's saved compressed-tensors
-format, not a request to use the separate AutoAWQ package. Install the
-same quantization packages used to reload Nora's checkpoint.
+Section 1 sets MODEL_ID and AWQ_PATH to these Hugging Face repositories:
+  Qwen/Qwen2.5-1.5B-Instruct
+  nalshareef/Qwen2.5-1.5B-Instruct-AWQ-W4A16
+AutoModelForCausalLM.from_pretrained downloads the weights on first use.
+An existing local checkpoint directory also works. Pass either directly
+to the loader. A Hub ID can contain a slash without being a local path.
+On GPU, use dtype='auto', device_map='cuda', attn_implementation='eager'.
+The AWQ config declares compressed-tensors 0.20.1, pack-quantized,
+asymmetric four-bit weights, group size 128 and an unquantized lm_head.
+Transformers selects the loader from that config.
 
 _step calls q_proj, k_proj, v_proj, o_proj, and the MLP as existing modules;
 it does not read or replace their weights. This preserves projection-level
@@ -245,9 +250,7 @@ compressed-tensors hooks. However, hooks attached to an entire decoder
 layer/model, distributed offload, alternative architectures and adapters
 are not supported by this explicit decoder loop.
 
-The actual saved AWQ model was unavailable here, so compatibility is an
-implementation design, not a verified checkpoint result. The notebook
-runs the identical checks on both checkpoint paths. It records quantization
+The notebook runs the same checks on both checkpoints and records quantization
 config and projection tensors so a packed checkpoint is distinguishable
 from an accidentally loaded unquantized model. AWQ is compared to its own
 ordinary forward, not to original-model logits: quantization legitimately
@@ -310,17 +313,26 @@ upstream streaming-llm package is needed.
 
 Open streaming/sentinel_streaming.ipynb from this repository or streaming/.
 Sections 1 through 3 run without pretrained weights or a GPU after installing
-PyTorch and Transformers. check_model verifies all pre-eviction logits,
-exact token retention, bounds, GQA dimensions, native-reference logits
-after eviction, chunk consistency, and restoration after success/failure.
+PyTorch and Transformers. Before eviction, check_model feeds the same
+single token to StreamingLLM and ordinary Transformers at each step.
+The native model carries its own DynamicCache between calls. The test
+compares every vocabulary logit at every step using the existing tolerances.
+pre_eviction_max_abs_error is the largest difference from that reference.
+
+A separate forward processes the same 16 IDs in one prefill. The
+prefill_diagnostic result records max_abs_error against streaming and
+within_tolerance using the same absolute and relative tolerances. A false
+result leaves the eviction, chunk consistency and query restoration checks
+free to run. Those checks still assert their own correctness conditions.
 
 For the real runs, use a GPU environment as in sentinel_memory_check.ipynb.
-Mount Drive if needed and set AWQ_PATH to Nora's saved folder. Use the same
-package environment where her reload works. Existing results list
-llmcompressor 0.15.0, compressed-tensors 0.20.1, Transformers 5.21.0 and
-PyTorch 2.14.1+cu130. The available package index did not offer Transformers
-5.21.0 during this implementation. The optional install cell uses 5.20.2;
-this does not claim the complete AWQ package combination is verified.
+Use Python 3.11 or newer with CUDA-enabled PyTorch 2.10 or newer and run:
+  %pip install transformers==5.20.2 compressed-tensors==0.20.1 accelerate
+Restart the notebook kernel after installation. Leave AWQ_PATH at its
+default Hub ID for the public checkpoint. In section 4, set DEMO_PATH
+to AWQ_PATH for the optional AWQ demo. Section 7 loads both by default.
+The runtime reads the published weights directly; the original quantization
+recipe and llmcompressor are only needed to produce a checkpoint.
 
 Point DATA at an existing data/out directory from the team's data-samples
 checkout. No such data is present in this checkout. Without it, the
@@ -349,18 +361,19 @@ longer streams if time permits, within native context limits for the full
 baseline. Leave the demo model unloaded during measurement.
 
 Section 8 writes streaming/streaming_results.json with data provenance,
-package versions, raw numbers and errors. Missing checkpoints are marked
-unverified. Exceptions are marked failed, including their tracebacks.
+package versions, raw numbers and errors. Worker loading or check exceptions are recorded as
+failed, including their tracebacks.
 Keep these statuses when reporting results. Do not replace them with zeros.
 
 13. Checks actually executed and remaining work
 
-Executed here on CPU, PyTorch 2.6.0+cpu and Transformers 5.20.2:
+The revised tiny-model checks passed on CPU with Transformers 5.20.2 and
+PyTorch 2.10.0+cpu:
 - Full notebook check_model with a random two-layer Qwen2, four query heads
   and two KV heads, vocabulary 97, FP32.
-- Before eviction: maximum absolute logit difference 0.00000011920928955
-  versus native ordinary full-context inference. Passed absolute tolerance
-  0.000002 and relative tolerance 0.00002.
+- Before eviction, native cached inference matched exactly. The prefill
+  diagnostic differed by at most 0.00000011920928955 and passed the
+  existing tolerances of 0.000002 absolute and 0.00002 relative.
 - After eviction: maximum absolute difference 0 against native Qwen with
   explicitly repositioned retained keys in a Transformers cache.
 - Exact retention and memory bound for (sinks, recent) pairs (0,5), (2,3),
@@ -373,23 +386,43 @@ Executed here on CPU, PyTorch 2.6.0+cpu and Transformers 5.20.2:
   measurements, not extrapolated GPU results. Outputs are saved in section 3.
 - All notebook code cells parsed, and worker function source extraction
   succeeded. GPU worker execution itself remains unverified.
-An earlier pre-eviction check also passed on Transformers 5.3.0 with the
-same maximum absolute difference. The full final suite was run on 5.20.2.
+An earlier prefill comparison also passed on Transformers 5.3.0.
 
-Not executed: Qwen2.5-1.5B pretrained weights, the saved AWQ checkpoint,
-CUDA timings/peak memory, and real dev-data runs. There is no GPU, checkpoint
-or team scenario data in this workspace. No pretrained quality claim or
-StreamingLLM speedup is established by random-model CPU checks. The notebook
-provides the remaining executions and reports failures rather than hiding
-them. The 16-bit tolerance (0.05 absolute, 0.02 relative) is specified but
-still needs assessment on actual original/AWQ GPU runs.
+Published checkpoint checks, December 2, 2026
 
-The first local package download failed because sandbox networking could
-not resolve package hosts; an approved download into /tmp supplied test
-libraries. No numerical test failures were observed in the executed suite.
-This environment lacks the recorded Transformers 5.21.0 release; compatibility
-with that exact version remains unverified. No repository-wide environment
-or existing teammate files were changed, and nothing was pushed or merged.
+Both Hub IDs loaded on CPU with dtype='auto' (BF16) and eager attention.
+Versions: Python 3.11, PyTorch 2.10.0+cpu, Transformers 5.20.2,
+compressed-tensors 0.20.1, Accelerate 1.16.0. The AWQ q_proj contained
+weight_packed, weight_scale and weight_zero_point at load time. The runtime
+decompressed weights on first forward. The checkpoint itself stayed packed.
+
+To reproduce on CPU after section 2, run the following for one model at a
+time in a fresh process or kernel. Set repo to MODEL_ID or AWQ_PATH:
+  torch.set_num_threads(4)
+  tok = AutoTokenizer.from_pretrained(MODEL_ID)
+  text = "The agent ran the test suite, read the failing output and edited the parser again."
+  ids = tok.encode((text + chr(10)) * 2, add_special_tokens=False, return_tensors="pt")
+  model = AutoModelForCausalLM.from_pretrained(
+      repo, dtype="auto", device_map="cpu", attn_implementation="eager").eval()
+  print(check_model(model, ids))
+The check takes the first 16 token IDs. Tested Hub revisions:
+  Original: 989aa7980e4cf806f80c7fef2b1adb7bc71aa306
+  AWQ: 3b4c911fefb3f84c803209ed5b55c007da2e3bec
+
+Both checkpoints passed the revised suite. Across the 16 test tokens,
+StreamingLLM matched ordinary token-by-token Transformers inference
+exactly before eviction. Both also matched the shifted native reference
+after eviction and passed the retention, KV size, chunk consistency and
+temporary-query restoration checks.
+
+For the original checkpoint the full-sequence prefill diagnostic recorded
+max_abs_error = 0 and within_tolerance = true. For AWQ it recorded
+max_abs_error = 0.1875 and within_tolerance = false. Both comparisons used
+the existing BF16 tolerances of 0.05 absolute and 0.02 relative. All
+subsequent AWQ checks ran in that same invocation of check_model.
+
+CUDA was unavailable here. GPU correctness, throughput, peak GPU memory
+and runs on team scenario data remain unverified.
 
 Limitations: one sequence, one device, no padding, no training, no model.generate
 adapter, default RoPE only, no optimized chunk prefill, no concurrent calls.
