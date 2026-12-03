@@ -76,8 +76,8 @@ class StreamingQwen:
         """Consume [1, 1] token IDs; return [1, vocabulary] next-token logits.
 
         This mirrors Qwen2DecoderLayer's two residual blocks. Only the attention
-        cache/position handling changes. Calling the original projection modules
-        preserves compressed-tensors' AWQ execution hooks and packed weights.
+        cache/position handling changes. For AWQ, run an ordinary model forward
+        first so compressed-tensors decompresses weights for these projections.
         """
         keep = keep_indices(len(self.token_indices), self.sinks, self.recent)
         h = self.model.model.embed_tokens(token)  # [1, 1, hidden_size]

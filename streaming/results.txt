@@ -1,0 +1,108 @@
+Sentinel StreamingLLM — Tesla T4 results
+
+At 16,384 tokens on the original checkpoint, a 2,048-token StreamingLLM
+cache cut persistent KV storage by 87.5% (448 to 56 MiB). Peak allocated
+GPU memory fell by 420 MiB, about 12% (3,499 to 3,079 MiB). Token-by-token
+ingestion slowed from 21.5 to 16.0 tokens/s in this single timing run.
+
+Setup and workload
+
+Sources: streaming_results.json (short) and streaming_long_results.json (long).
+Colab Tesla T4, PyTorch 2.14.1+cu130, Transformers 5.20.2, Accelerate
+1.16.0, compressed-tensors 0.20.1. Transformers 5.23.0 failed to load
+the AWQ checkpoint during troubleshooting. Both checkpoints used eager
+attention, dtype="auto" (BF16 activations), and the original Qwen tokenizer.
+
+  Original   Qwen/Qwen2.5-1.5B-Instruct
+  AWQ W4A16  nalshareef/Qwen2.5-1.5B-Instruct-AWQ-W4A16
+
+Each checkpoint/policy pair ran in a fresh process. Every length started
+with an empty cache and replayed a prefix of the same pretokenized input
+within that experiment. Timing used CUDA synchronization, one sequence,
+one token per forward, and one repetition per length after warm-up.
+
+Correctness
+
+On the first 16 short-stream tokens, both checkpoints matched their own
+native cached one-token forwards exactly before eviction. They also
+matched the native reference for three steps after eviction: it rotated
+retained raw keys at compact positions and ran native Qwen on the next
+token. Maximum absolute logit error was zero in both comparisons for both
+checkpoints. Checks also verified retained offsets and KV bounds, identical
+results across token chunk boundaries, and exact restoration of cache,
+offsets, count and logits after normal and exceptional temporary queries.
+The next real token matched a stream that had never received the query.
+
+A separate diagnostic processed the same 16 tokens in one batched prefill.
+Its maximum absolute error was 0.28125 (original) and 0.296875 (AWQ).
+Both exceeded the BF16 comparison tolerance (atol 0.05, rtol 0.02).
+This comparison changes the computation shape. The exact matches above
+apply to the token-by-token references. The random FP32 CPU smoke test
+also passed, including its prefill diagnostic (maximum error 1.19e-7).
+
+Short streams — both checkpoints
+
+The input repeats a sentence about running tests and editing a parser.
+Full context retains every token. Sliding retains the latest 256 tokens.
+StreamingLLM retains 4 sinks + 252 recent tokens. Recent slots include
+the incoming token. In each column the three values are ordered by
+input length: 128 / 512 / 1,024 tokens.
+
+Checkpoint  Policy        Final KV (MiB)     Peak allocated (MiB)      Ingestion (tokens/s)
+original    full          3.5 / 14 / 28      2957 / 2970 / 2987        28.6 / 26.8 / 27.2
+original    sliding       3.5 / 7 / 7        2961 / 2969 / 2969        26.0 / 23.1 / 22.3
+original    streaming     3.5 / 7 / 7        2961 / 2969 / 2969        24.4 / 22.3 / 22.6
+awq         full          3.5 / 14 / 28      2992 / 3006 / 3022        18.2 / 17.5 / 18.0
+awq         sliding       3.5 / 7 / 7        2996 / 3004 / 3004        16.1 / 16.5 / 16.3
+awq         streaming     3.5 / 7 / 7        2996 / 3004 / 3004        15.8 / 16.2 / 16.0
+
+At 1,024 tokens both bounded policies kept 256 tokens (7 MiB), versus
+28 MiB for full context. Reserving four slots for sinks changes which
+tokens survive. Both policies deliver the same KV savings at equal budget.
+
+AWQ load memory and runtime memory
+
+The packed AWQ checkpoint occupied 1,094.7 MiB just after loading, versus
+2,944.4 MiB for the original. The recorded AWQ projection had packed
+weights, scales and zero points. An ordinary model forward triggers the
+backend's weight decompression before the custom decoder uses those
+projections. After warm-up the short runs used 2,987.9 MiB for AWQ and
+2,952.5 MiB for the original. The load-time weight savings disappeared
+during inference. The KV tensors remained BF16 for both checkpoints.
+
+Long streams — original checkpoint only
+
+The input repeats a tokenized four-line log about agents reading files,
+running tests, applying changes and reviewing failures. StreamingLLM used
+4 sinks + 2,044 recent tokens. The saved long run compared two policies.
+
+                  Final KV (MiB)     Peak allocated (MiB)     Ingestion (tokens/s)
+Input tokens      Full   Streaming   Full       Streaming     Full       Streaming
+       1,024        28          28   2,987.1       3,016.1     29.0          22.6
+       2,048        56          56   3,021.2       3,079.2     28.7          19.5
+       4,096       112          56   3,089.4       3,079.3     28.8          17.4
+       8,192       224          56   3,225.9       3,079.3     28.0          16.7
+      16,384       448          56   3,498.9       3,079.3     21.5          16.0
+
+Full KV grew by 28 KiB per token. StreamingLLM reached its 56 MiB cap at
+2,048 tokens and stayed there through 16,384. At 2,048 tokens both caches
+held 56 MiB, yet the custom decoder had the higher peak. KV counts only
+the retained per-layer key and value tensors. Peak counts all live tensor
+allocations tracked by PyTorch, including weights, logits and temporary
+tensors used to assemble and rotate the cache. It excludes allocator
+reserves and driver overhead, so it also differs from whole-device usage.
+
+Limits and next steps
+
+The results establish a cache bound and its measured memory/throughput
+tradeoff on synthetic text. They do not establish that attention sinks
+improve intervention detection or preserve evicted facts. Neither the team's
+real agent trajectories nor its newer event-level ingestion implementation
+was evaluated. The single timing repetition gives no estimate of run-to-run
+variability. The long experiment did not include AWQ or zero-sink sliding.
+
+Replay labeled trajectories with a fixed query schedule and equal budgets,
+including zero versus four sinks. Measure precision, recall, false positives
+and detection delay. Benchmark event-level ingestion separately with repeated
+timings, and verify post-warm-up memory on a backend that executes packed
+AWQ weights before claiming runtime weight savings.

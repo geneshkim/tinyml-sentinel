@@ -11,11 +11,11 @@ Read these in order:
 4. append_ids (line 115) and append_text (line 132): incoming chunks.
 5. temporary (line 142): reversible query state.
 6. streaming/sentinel_streaming.ipynb: check_model in section 2 and
-   measure in section 6: correctness checks and measurements.
+   measure in section 5: correctness checks and measurements.
 
 The Python module is the importable implementation. The notebook contains
 examples, checks, model loading and measurements. The upstream MIT license
-is retained in STREAMING_LLM_LICENSE.txt. No existing notebook was changed.
+is retained in STREAMING_LLM_LICENSE.txt.
 No intervention detector, status table, labels or evaluation data generator
 was added. The proposal's shared tagged-agent stream is the intended use.
 
@@ -70,7 +70,7 @@ or depending on changes in Transformers' DynamicCache internals.
 New Sentinel glue consists of the stream object, input-chunk interface,
 original-offset bookkeeping, temporary-query context manager, and notebook
 checks and measurements. The notebook follows Nora's formatting and
-measurement conventions. Her scenario formatter is still a placeholder.
+measurement conventions for the short-stream workload.
 
 Sources:
 https://arxiv.org/abs/2309.17453
@@ -240,23 +240,25 @@ AutoModelForCausalLM.from_pretrained downloads the weights on first use.
 An existing local checkpoint directory also works. Pass either directly
 to the loader. A Hub ID can contain a slash without being a local path.
 On GPU, use dtype='auto', device_map='cuda', attn_implementation='eager'.
-The AWQ config declares compressed-tensors 0.20.1, pack-quantized,
-asymmetric four-bit weights, group size 128 and an unquantized lm_head.
+The AWQ config specifies asymmetric four-bit pack-quantized weights,
+group size 128 and an unquantized lm_head.
 Transformers selects the loader from that config.
 
-_step calls q_proj, k_proj, v_proj, o_proj, and the MLP as existing modules;
-it does not read or replace their weights. This preserves projection-level
-compressed-tensors hooks. However, hooks attached to an entire decoder
-layer/model, distributed offload, alternative architectures and adapters
-are not supported by this explicit decoder loop.
+The checkpoint starts with packed projection weights. A native forward on
+one token triggers the model's decompression hook. The custom decoder
+calls q_proj, k_proj, v_proj, o_proj and the MLP directly, bypassing the
+outer forward. Starting the custom path on a freshly loaded AWQ model
+can therefore encounter a Linear with no materialized weight. Initialize
+each AWQ model with model(input_ids=ids[:, :1], use_cache=False) under
+torch.inference_mode() before passing tokens to the custom decoder.
+The notebook worker records the packed projection tensors and allocated
+memory first, then initializes AWQ before checks, warm-up and timing.
 
-The notebook runs the same checks on both checkpoints and records quantization
-config and projection tensors so a packed checkpoint is distinguishable
-from an accidentally loaded unquantized model. AWQ is compared to its own
-ordinary forward, not to original-model logits: quantization legitimately
-changes predictions. Peak GPU memory may include decompressed working
-weights; inspect the recorded tensors and memory instead of assuming a
-fourfold runtime reduction.
+The checkpoint on disk remains packed. On the T4, AWQ used 1,094.7 MiB
+immediately after load versus 2,944.4 MiB for the original. After warm-up
+AWQ used 2,987.9 MiB versus 2,952.5 MiB in the short runs. This backend
+loses the load-time advantage during inference. Each model is tested
+against its own ordinary forward because quantization changes predictions.
 
 10. Why KV memory remains bounded
 
@@ -265,8 +267,8 @@ and B bytes per tensor element. Persistent KV bytes at capacity are:
   2 * L * Hkv * C * D * B
 The factor 2 is for keys and values. Batch size is one.
 For Qwen2.5-1.5B at 16 bits, this is 28672 bytes per retained token.
-At capacity 512, that is 14 MiB. At capacity 256, it is 7 MiB.
-These are calculations, not GPU measurements from this session.
+At capacity 512, that predicts 14 MiB. The T4 experiments measured
+7 MiB at 256 retained tokens and 56 MiB at 2,048, as the formula predicts.
 
 cache_bytes sums the actual tensor element counts and element sizes.
 The cache has at most C entries per layer at every completed step. The
@@ -288,7 +290,8 @@ Choose sinks and recent when constructing a new stream. Examples:
   StreamingQwen(model, sinks=0, recent=512)  # same total, no sinks
   StreamingQwen(model, sinks=4, recent=1020) # total 1024
 For an equal-memory sink comparison keep sinks + recent constant. The
-notebook uses total 256, with 4 + 252 versus 0 + 256. Total capacity must
+short experiment uses 256, with 4 + 252 versus 0 + 256. The long run
+compares 4 + 2,044 against full context. Total capacity must
 not exceed the model's configured maximum position count. Changing budgets
 midstream can reinterpret which tokens are sinks; construct a new object
 or reset rather than doing that.
@@ -325,45 +328,34 @@ within_tolerance using the same absolute and relative tolerances. A false
 result leaves the eviction, chunk consistency and query restoration checks
 free to run. Those checks still assert their own correctness conditions.
 
-For the real runs, use a GPU environment as in sentinel_memory_check.ipynb.
-Use Python 3.11 or newer with CUDA-enabled PyTorch 2.10 or newer and run:
-  %pip install transformers==5.20.2 compressed-tensors==0.20.1 accelerate
-Restart the notebook kernel after installation. Leave AWQ_PATH at its
-default Hub ID for the public checkpoint. In section 4, set DEMO_PATH
-to AWQ_PATH for the optional AWQ demo. Section 7 loads both by default.
-The runtime reads the published weights directly; the original quantization
-recipe and llmcompressor are only needed to produce a checkpoint.
+The Colab Tesla T4 runs used Python 3.13.16, PyTorch 2.14.1+cu130,
+Transformers 5.20.2, compressed-tensors 0.20.1 and Accelerate 1.16.0.
+Transformers 5.23.0 failed to load the AWQ checkpoint. Follow the pinned
+setup in README.md, restart the kernel, and keep the checkpoint Hub IDs
+in section 1. Running query_demo(AWQ_PATH) in section 4 demonstrates the
+same initialization. The quantization recipe is only needed to produce
+a new checkpoint.
 
-Point DATA at an existing data/out directory from the team's data-samples
-checkout. No such data is present in this checkout. Without it, the
-notebook explicitly uses sentinel_memory_check.ipynb's repetitive text as
-a synthetic timing smoke test. It does not silently label this team data.
-All methods receive the exact same pretokenized sequence. Different dev
-scenario files are separated by newlines; this is a throughput workload,
-not an intervention accuracy experiment or a real cross-scenario session.
+Section 5 starts a fresh worker per checkpoint and cache policy to isolate
+GPU allocations. Each measured length starts from an empty cache. Eight
+warm-up tokens precede peak reset. CUDA synchronization brackets timing.
+The report records persistent KV bytes at the end, peak allocated CUDA
+memory including weights and temporaries, resident memory after warm-up,
+and tokens/s. GPU driver allocations are outside PyTorch's peak counter.
 
-Section 7 creates a temporary worker script and starts a fresh Python
-process for each checkpoint/method pair. This isolates GPU allocations as
-in Nora's memory notebook. The full method uses ordinary native HF cached
-inference without eviction; sliding uses zero sinks; streaming uses SINKS.
-All three read one incoming token per step. This is online ingestion
-throughput, not batched prompt prefill or autoregressive generation speed.
-The latter metrics in Nora's results should not be compared directly.
+Section 6 replays the same pretokenized sentence repeated to supply 128,
+512 and 1,024 tokens to all six checkpoint/policy pairs. DATA optionally
+selects existing data/out/dev/scenarios logs for a separate timing run.
+Section 7 repeats the token IDs for four tagged lines to supply 1,024,
+2,048, 4,096, 8,192 and 16,384 tokens. It runs only full context and
+StreamingLLM on the original checkpoint. Both experiments used eager
+attention and one repetition. Increasing repeats reports median throughput
+and maximum peak allocated memory across repetitions.
 
-For lengths 128, 512 and 1024 by default, report final cache tokens/bytes,
-synchronized tokens per second, and peak allocated CUDA memory including
-weights. CUDA work is asynchronous, so synchronization is essential for
-correct timing. Warm-up precedes peak reset. After-load model memory and
-after-warm-up resident memory are both recorded because AWQ decompression
-can change memory use. The peak is allocated tensor memory, not all GPU
-driver overhead. Increase REPEATS from one to three for medians and choose
-longer streams if time permits, within native context limits for the full
-baseline. Leave the demo model unloaded during measurement.
-
-Section 8 writes streaming/streaming_results.json with data provenance,
-package versions, raw numbers and errors. Worker loading or check exceptions are recorded as
-failed, including their tracebacks.
-Keep these statuses when reporting results. Do not replace them with zeros.
+Each invocation creates a separate directory under streaming/runs/ and
+updates its report after each worker, including failures. The recorded
+T4 reports are streaming_results.json and streaming_long_results.json
+in streaming/. See results.txt for the measurements and their scope.
 
 13. Checks actually executed and remaining work
 
@@ -383,12 +375,9 @@ PyTorch 2.10.0+cpu:
 - A 64-token CPU stream with actual tensor-byte measurements. At 8, 32,
   and 64 tokens the ordinary cache occupied 2048, 8192, and 16384 bytes;
   both five-token bounded caches stayed at 1280 bytes. These are tiny-model
-  measurements, not extrapolated GPU results. Outputs are saved in section 3.
-- All notebook code cells parsed, and worker function source extraction
-  succeeded. GPU worker execution itself remains unverified.
-An earlier prefill comparison also passed on Transformers 5.3.0.
+  measurements. The short-stream JSON includes them under cpu_smoke.
 
-Published checkpoint checks, December 2, 2026
+Published checkpoint checks on CPU, December 2, 2026
 
 Both Hub IDs loaded on CPU with dtype='auto' (BF16) and eager attention.
 Versions: Python 3.11, PyTorch 2.10.0+cpu, Transformers 5.20.2,
@@ -404,6 +393,9 @@ time in a fresh process or kernel. Set repo to MODEL_ID or AWQ_PATH:
   ids = tok.encode((text + chr(10)) * 2, add_special_tokens=False, return_tensors="pt")
   model = AutoModelForCausalLM.from_pretrained(
       repo, dtype="auto", device_map="cpu", attn_implementation="eager").eval()
+  if repo == AWQ_PATH:
+      with torch.inference_mode():
+          model(input_ids=ids[:, :1], use_cache=False)
   print(check_model(model, ids))
 The check takes the first 16 token IDs. Tested Hub revisions:
   Original: 989aa7980e4cf806f80c7fef2b1adb7bc71aa306
@@ -421,8 +413,14 @@ max_abs_error = 0.1875 and within_tolerance = false. Both comparisons used
 the existing BF16 tolerances of 0.05 absolute and 0.02 relative. All
 subsequent AWQ checks ran in that same invocation of check_model.
 
-CUDA was unavailable here. GPU correctness, throughput, peak GPU memory
-and runs on team scenario data remain unverified.
+On the T4, both published checkpoints also had zero maximum error on the
+matched references. The separate batched prefill exceeded tolerance for
+both (original 0.28125, AWQ 0.296875). At 16,384 tokens on the original
+checkpoint, bounding the cache reduced KV from 448 to 56 MiB, while peak
+allocated GPU memory fell from 3,498.9 to 3,079.3 MiB and ingestion slowed
+from 21.5 to 16.0 tokens/s. These were synthetic, token-by-token runs.
+The team's trajectories, newer event-level ingestion, and intervention
+detection quality require separate evaluation.
 
 Limitations: one sequence, one device, no padding, no training, no model.generate
 adapter, default RoPE only, no optimized chunk prefill, no concurrent calls.
