@@ -47,12 +47,12 @@ for path in sorted(glob.glob("out/dev/scenarios/*.jsonl")):
 | `out/test_real/` (frozen Dec 5) | 72 | 42 | – | – | RootSE / nebius |
 | `out/test_real_mix2/` | 38 | 22 | – | – | 30 scenarios × 2 agents, from `test_real` |
 | `out/test_real_mix3/` | 60 | 30 | – | – | 30 scenarios × 3 agents, from `test_real` |
-| `out/test_own/` (coming) | – | – | *coming* | *coming* | Own Claude Code runs |
+| `out/test_own/` (in progress) | – | – | *in progress* | *in progress* | Own Claude Code runs on 6 trap tasks (`own_tasks/`) |
 | `out/calibration/` | – | – | – | – | nebius (unsolved runs) |
 
 - **Implicit**: [RootSE](https://huggingface.co/datasets/dengdan1999/RootSE) (MIT). These are failed runs from SWE-agent, OpenHands and SWE-agent-live. AutoCodeRover and runs under 8 steps are excluded, because they are 3-step single-shot runs, not streams. Median 58 events, about 15k tokens.
 - **Clean**: solved runs from [nebius/SWE-agent-trajectories](https://huggingface.co/datasets/nebius/SWE-agent-trajectories) (CC-BY-4.0; cite it), **length-matched** to the problem runs: drawn from a pool of 1,533 solved runs (files 0–7, 20–160 steps) so their lengths follow the problem runs' distribution. Median 58 events, about 15k tokens.
-- **Explicit / resolved** (by Nov 28): Claude Code runs on small tasks with a built-in trap, labelled by hand.
+- **Explicit / resolved** (in progress): Claude Code runs on six small tasks with a built-in trap, labelled by hand by what the agent actually did. Tasks and runbook: `own_tasks/README.md`. Converted with the same step layout and finish text as the other sources.
 - **Multi-agent** scenarios for Q4 are built from the frozen single-agent test set with `interleave.py --seed 1`, so they need no new labels. They are recorded in `MANIFEST.json`, so `split.py --verify out` covers them too.
 
 Token counts are estimates (characters / 4). Gene is checking them with the Qwen tokenizer.
@@ -112,7 +112,7 @@ RootSE: MIT, © its authors (huggingface.co/datasets/dengdan1999/RootSE). nebius
 
 ## Tools
 
-`validate.py` (format + overlap checks) · `show.py` (prints a scenario with indices) · `converters/` (rootse, nebius, agent_log, trail stub) · `split.py` (splits + freeze manifest) · `interleave.py` (multi-agent) · `synth.py` · `catalog.py`.
+`validate.py` (format + overlap checks) · `show.py` (prints a scenario with indices) · `converters/` (rootse, nebius, agent_log, trail stub) · `split.py` (splits + freeze manifest; `--add` records new sets; `--plan` refuses once frozen) · `interleave.py` (multi-agent) · `synth.py` · `catalog.py` · `own_tasks/` (trap tasks for own runs).
 ```
 python validate.py out/dev out/test_real out/calibration --splits    # format + no overlap (R7)
 python show.py out/dev/scenarios/<id>.jsonl --width 200              # read a scenario

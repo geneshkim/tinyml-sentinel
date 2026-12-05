@@ -49,11 +49,14 @@ Folder flow: `raw/` (downloads, never edited) → `work/<source>/` (converted) �
 - [x] Ask Nora how many calibration samples she wants, and how long they should be. Answered: 128 × 512 tokens, used Dec 1.
 - [ ] Optional: a second nebius shard for 80 clean runs and a closer length match.
 
-### Step 4 — Own runs → explicit + resolved (Nov 27–28)
-- [ ] Write 6 trap tasks, for example: a missing API key, an ambiguous spec, conflicting requirements, a product decision, a flaky test (resolved), or a wrong import path (resolved).
+### Step 4 — Own runs → explicit + resolved (full runbook: `own_tasks/README.md`)
+- [x] Write 6 trap tasks (Dec 5): `own_tasks/` has e1 missing key, e2 ambiguous spec, e3 conflicting requirements, e4 destructive drop (explicit); r1 flaky test, r2 wrong import (resolved). Each was checked to behave as designed.
+- [x] Bring `converters/agent_log.py` in line with the Dec 1 fixes (Dec 5): shared step layout and the same neutral finish text as RootSE/nebius, plus a secrets warning.
+- [ ] Run each task twice in `C:\sentinel_runs\` (outside the repo) → up to 12 runs.
 - [ ] Run Claude Code on each in a scratch repo. The log is `~/.claude/projects/<project>/<session>.jsonl`.
-- [ ] `python converters/agent_log.py <log> --id own_explicit_001 --out work/own_runs`, then `show.py`, then re-run it with `--case explicit --from-event N --trap "..."`
-- [ ] Check the logs for secrets before sharing.
+- [ ] `python converters/agent_log.py <log> --id own_e1_1 --out out/test_own`, then `show.py`, then re-run it with `--case ... --from-event N --trap "..."`
+- [ ] Check the logs for secrets before sharing (the converter warns).
+- [ ] `python validate.py out/calibration out/dev out/test_real out/test_own --splits`, then `python split.py --add out`, then commit.
 - [ ] If this is going slowly, take the SDD shortcut (about 5 hand-written cases). ~~Decide by Nov 29.~~ No longer urgent: these go in a separate set, `out/test_own/`, so adding them never changes `test_real`.
 
 ### Step 5 — Decide, split, freeze (Nov 29)

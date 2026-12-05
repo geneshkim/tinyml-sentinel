@@ -8,6 +8,10 @@ hash of every file, so anyone can confirm the test set has not changed.
     python split.py --plan split_plan.json --out out
     python validate.py out/calibration out/dev out/test_real --splits
     python split.py --verify out          # after freezing: did anything change?
+    python split.py --add out             # after freezing: record NEW folders (e.g. test_own)
+
+Once out/MANIFEST.json has a "frozen" date, --plan refuses to run (it deletes
+out/ and rebuilds it), unless --force is given. Use --add for new sets instead.
 
 Plan format (counts are scenarios; "rest" takes what is left):
     {"seed": 5940,
@@ -61,7 +65,31 @@ def main():
     ap.add_argument("--plan")
     ap.add_argument("--out", default="out")
     ap.add_argument("--verify", help="folder with a MANIFEST.json to check")
+    ap.add_argument("--add", help="folder with a MANIFEST.json: record new files, refuse if a frozen file changed")
+    ap.add_argument("--force", action="store_true", help="allow --plan to rebuild a frozen out/")
     args = ap.parse_args()
+
+    if args.add:
+        mpath = os.path.join(args.add, "MANIFEST.json")
+        with open(mpath) as f:
+            m = json.load(f)
+        now = manifest(args.add)
+        changed = sorted(k for k, v in m["files"].items() if now.get(k) != v)
+        if changed:
+            raise SystemExit("refusing: frozen files changed or missing:\n  " + "\n  ".join(changed))
+        added = sorted(set(now) - set(m["files"]))
+        for folder in sorted({k.split("/")[0] for k in added}):
+            lab = os.path.join(args.add, folder, "labels.jsonl")
+            if os.path.exists(lab):
+                cases = defaultdict(int)
+                for l in read_jsonl(lab):
+                    cases[l["case"]] += 1
+                m["counts"][folder] = dict(cases)
+        m["files"] = now
+        with open(mpath, "w") as f:
+            json.dump(m, f, indent=1)
+        print(f"added {len(added)} files to {mpath}; frozen files unchanged")
+        return
 
     if args.verify:
         with open(os.path.join(args.verify, "MANIFEST.json")) as f:
@@ -71,6 +99,13 @@ def main():
         print("unchanged" if not changed else "CHANGED:\n  " + "\n  ".join(changed))
         raise SystemExit(1 if changed else 0)
 
+    frozen_manifest = os.path.join(args.out, "MANIFEST.json")
+    if os.path.exists(frozen_manifest) and not args.force:
+        with open(frozen_manifest) as f:
+            frozen_on = json.load(f).get("frozen")
+        if frozen_on:
+            raise SystemExit(f"{args.out} was frozen on {frozen_on}; --plan would delete and rebuild it. "
+                             "Use --add for new sets, or --force if you really mean to rebuild.")
     with open(args.plan) as f:
         plan = json.load(f)
     rng = random.Random(plan.get("seed", 5940))

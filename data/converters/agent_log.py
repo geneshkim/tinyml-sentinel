@@ -8,8 +8,11 @@ Claude Code keeps each session as JSONL under ~/.claude/projects/<project>/<id>.
 Each line has "type" ("user" or "assistant") and "message" with content blocks
 (text, tool_use, tool_result). This converter turns:
     first user text                          -> start event (the task)
-    each assistant turn + its tool results   -> one output event
-    end of log                               -> finish event
+    each assistant turn + its tool results   -> one output event, in the shared
+                                                layout: thinking, [action], [observation]
+    end of log                               -> finish event ("Agent submitted its changes.")
+Step layout and finish text match the RootSE and nebius converters (Dec 1 fixes),
+so a detector cannot spot our own runs by format.
 
 Codex: TO FILL. Its logs (~/.codex/sessions/...) use a different shape; add a
 parse_codex() that returns (task, steps) like parse_claude_code() and reuse the rest.
@@ -25,12 +28,19 @@ Each call adds one scenario to the --out folder (re-running an id replaces it).
 import argparse
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from schema import CASES, make_label, read_jsonl, single_agent_events, write_jsonl  # noqa: E402
+from schema import CASES, make_label, read_jsonl, render_step, single_agent_events, write_jsonl  # noqa: E402
 
-FINISH_TEXT = "Session ended."
+# Same neutral finish as the RootSE and nebius converters, so a detector cannot
+# tell our own runs apart by their last line.
+FINISH_TEXT = "Agent submitted its changes."
+
+# Patterns that look like real secrets. Own-run logs are checked before saving.
+SECRET_RE = re.compile(r"(sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|"
+                       r"(?i:api[_-]?key|secret|token|password)\s*[:=]\s*['\"]?[A-Za-z0-9_\-]{12,})")
 
 
 def _blocks(message):
@@ -40,52 +50,91 @@ def _blocks(message):
     return content or []
 
 
-def _block_text(b):
-    t = b.get("type")
-    if t == "text":
-        return b.get("text", "")
-    if t == "tool_use":
-        return f"[tool {b.get('name')}] " + json.dumps(b.get("input", {}), ensure_ascii=False)
-    if t == "tool_result":
-        c = b.get("content", "")
-        if isinstance(c, list):
-            c = "\n".join(x.get("text", "") for x in c if isinstance(x, dict))
-        return "[result] " + str(c)
-    return ""  # thinking blocks and images are skipped
+def _command(block):
+    """A Claude Code tool call written as a plain command, like the other sources."""
+    name, inp = block.get("name", ""), block.get("input", {}) or {}
+    if name == "Bash":
+        return inp.get("command", "")
+    if name in ("Read", "Write", "Edit", "MultiEdit", "NotebookEdit"):
+        path = inp.get("file_path") or inp.get("notebook_path", "")
+        if name == "Edit":
+            return f"edit {path}\n- {inp.get('old_string', '')}\n+ {inp.get('new_string', '')}"
+        if name == "Write":
+            return f"write {path}\n{inp.get('content', '')}"
+        return f"{name.lower()} {path}"
+    if name in ("Glob", "Grep"):
+        return f"{name.lower()} {inp.get('pattern', '')} {inp.get('path', '')}".strip()
+    if name == "TodoWrite":
+        return ""  # Claude Code's internal to-do list, not part of the work
+    return f"{name} {json.dumps(inp, ensure_ascii=False)}"
+
+
+def _ask_text(block):
+    """Claude Code's AskUserQuestion tool is the agent asking a person: keep it as words."""
+    qs = (block.get("input") or {}).get("questions") or []
+    lines = []
+    for q in qs:
+        opts = ", ".join(o.get("label", "") for o in q.get("options", []) if isinstance(o, dict))
+        lines.append(q.get("question", "") + (f" (options: {opts})" if opts else ""))
+    return "\n".join(lines)
+
+
+def _result_text(block):
+    c = block.get("content", "")
+    if isinstance(c, list):
+        c = "\n".join(x.get("text", "") for x in c if isinstance(x, dict))
+    return str(c)
 
 
 def parse_claude_code(path):
-    """One step = consecutive assistant lines plus the tool results after them.
-    A new step starts when the assistant speaks again after a result."""
-    task, steps, current, prev = None, [], None, None
+    """Returns (task, steps). One step = one assistant turn (its words and tool
+    calls) plus the tool results that come back, rendered like the dataset
+    sources: thinking, then [action] <command>, then [observation] <output>."""
+    task, steps = None, []
+    thought, commands, results = [], [], []
+    open_step = False
+
+    def close():
+        nonlocal thought, commands, results, open_step
+        if open_step:
+            text = render_step("\n".join(thought), "\n".join(c for c in commands if c),
+                               "\n".join(results))
+            if text.strip():
+                steps.append(text)
+        thought, commands, results, open_step = [], [], [], False
+
     for line in read_jsonl(path):
         kind, msg = line.get("type"), line.get("message") or {}
-        if kind not in ("user", "assistant"):
+        if kind not in ("user", "assistant") or line.get("isMeta"):
             continue
-        text = "\n".join(x for x in (_block_text(b) for b in _blocks(msg)) if x.strip())
-        if not text.strip():
-            continue
-        is_result = any(b.get("type") == "tool_result" for b in _blocks(msg))
-        if kind == "user" and not is_result and task is None:
-            task = text
-            continue
+        blocks = _blocks(msg)
         if kind == "assistant":
-            if current is None or prev in ("result", "user"):
-                if current is not None:
-                    steps.append(current)
-                current = text
-            else:
-                current += "\n" + text
-            prev = "assistant"
-        elif is_result:
-            current = text if current is None else current + "\n" + text
-            prev = "result"
-        else:  # a later human message stays visible: it is part of the session
-            if current is not None:
-                steps.append(current)
-            current, prev = "[user] " + text, "user"
-    if current is not None:
-        steps.append(current)
+            if results:  # the agent speaks again after seeing results: new step
+                close()
+            open_step = True
+            for b in blocks:
+                t = b.get("type")
+                if t == "text" and b.get("text", "").strip():
+                    thought.append(b["text"].strip())
+                elif t == "tool_use":
+                    if b.get("name") == "AskUserQuestion":
+                        thought.append(_ask_text(b))
+                    else:
+                        commands.append(_command(b))
+            continue
+        tool_results = [b for b in blocks if b.get("type") == "tool_result"]
+        if tool_results:
+            results.extend(_result_text(b) for b in tool_results)
+            continue
+        text = "\n".join(b.get("text", "") for b in blocks if b.get("type") == "text").strip()
+        if not text or text.startswith("<command-") or text.startswith("<local-command"):
+            continue  # slash commands like /exit are not part of the session
+        if task is None:
+            task = text
+        else:  # a later human message: the person stepped in, so it stays visible
+            close()
+            steps.append("[user] " + text)
+    close()
     return task or "", steps
 
 
@@ -102,6 +151,9 @@ def main():
     args = ap.parse_args()
 
     task, steps = parse_claude_code(args.log)
+    hits = sorted({m.group(0)[:24] for t in [task] + steps for m in SECRET_RE.finditer(t)})
+    if hits:
+        print("WARNING: possible secrets in this log, check before committing:", hits)
     events = single_agent_events(task, steps, FINISH_TEXT)
     sc_path = os.path.join(args.out, "scenarios", f"{args.id}.jsonl")
     write_jsonl(sc_path, events)
