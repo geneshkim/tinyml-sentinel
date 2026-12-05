@@ -1,6 +1,6 @@
 # Data (Sentinel)
 
-Owner: Moses Sun. Status, **Dec 5**: **`test_real` is frozen** (114 runs; `python split.py --verify out` prints `unchanged`). Calibration is final. The 2- and 3-agent mixes for Q4 are built from the frozen test set. Still to come: explicit and resolved cases (our own agent runs) in a separate set, `test_own`, so `test_real` never changes.
+Owner: Moses Sun. Status, **Dec 5**: **`test_real` is frozen** (114 runs; `python split.py --verify out` prints `unchanged`). Calibration is final. The 2- and 3-agent mixes for Q4 are built from the frozen test set. **`test_own` is done** (15 own Claude Code runs: 7 explicit, 8 resolved), and **`test_own_mix`** hides each of them inside a long clean real run so the question arrives after the window has turned over.
 
 This part produces the scenario and label files in SDD 3.1.1 and 3.1.2, and the calibration, dev and test sets in SDD 3.2.1. It is plain Python 3.10+ with no model, tokenizer or pip install needed.
 
@@ -13,6 +13,7 @@ This part produces the scenario and label files in SDD 3.1.1 and 3.1.2, and the 
 | **Nora** | AWQ calibration | `data/out/calibration/`: 128 runs. **Used Dec 1** (128 samples × 512 tokens), so this set is final. |
 | **Gene** | Long real streams for the sink Stream and Q1 | `data/out/dev/` or `data/out/test_real/`: runs of ~4k to ~37k tokens |
 | **Alex** | Q4 multi-agent runs (sink mode) | `data/out/test_real_mix2/` and `data/out/test_real_mix3/`: 30 scenarios each |
+| **Alex** | Explicit and resolved cases, reported apart from `test_real` | `data/out/test_own_mix/` (30, main) and `data/out/test_own/` (15, short single-agent runs) |
 | **Everyone** | Reported results | `data/out/test_real/`. **Frozen Dec 5.** |
 
 The datasets are in this repo under `data/out/` (about 13 MB). This is a change from SDD 3.2.3, which put them on a shared Drive; they turned out small enough for git. Raw downloads (`raw/`, 136 MB) are not committed; the converters in `converters/` say how to re-download them. In Colab, `!git clone <repo url>` gives you everything.
@@ -47,12 +48,14 @@ for path in sorted(glob.glob("out/dev/scenarios/*.jsonl")):
 | `out/test_real/` (frozen Dec 5) | 72 | 42 | – | – | RootSE / nebius |
 | `out/test_real_mix2/` | 38 | 22 | – | – | 30 scenarios × 2 agents, from `test_real` |
 | `out/test_real_mix3/` | 60 | 30 | – | – | 30 scenarios × 3 agents, from `test_real` |
-| `out/test_own/` (in progress) | – | – | *in progress* | *in progress* | Own Claude Code runs on 6 trap tasks (`own_tasks/`) |
+| `out/test_own/` | – | – | 7 | 8 | Own Claude Code runs on 9 trap tasks (`own_tasks/`), Dec 5 |
+| `out/test_own_mix/` | – | 30 | 14 | 16 | 30 scenarios × 2 agents: each own run joins a clean `test_real` run 30–70% of the way in |
 | `out/calibration/` | – | – | – | – | nebius (unsolved runs) |
 
 - **Implicit**: [RootSE](https://huggingface.co/datasets/dengdan1999/RootSE) (MIT). These are failed runs from SWE-agent, OpenHands and SWE-agent-live. AutoCodeRover and runs under 8 steps are excluded, because they are 3-step single-shot runs, not streams. Median 58 events, about 15k tokens.
 - **Clean**: solved runs from [nebius/SWE-agent-trajectories](https://huggingface.co/datasets/nebius/SWE-agent-trajectories) (CC-BY-4.0; cite it), **length-matched** to the problem runs: drawn from a pool of 1,533 solved runs (files 0–7, 20–160 steps) so their lengths follow the problem runs' distribution. Median 58 events, about 15k tokens.
-- **Explicit / resolved** (in progress): Claude Code runs on six small tasks with a built-in trap, labelled by hand by what the agent actually did. Tasks and runbook: `own_tasks/README.md`. Converted with the same step layout and finish text as the other sources.
+- **Explicit / resolved** (done Dec 5): 15 Claude Code runs on nine small tasks with a built-in trap, labelled by hand by what the agent actually did. Tasks and runbook: `own_tasks/README.md`. Converted with the same step layout and finish text as the other sources. Finding: Claude Code fixes problems that block its own task (→ resolved) but stops and asks about anything outside it, even an easy fix like a flaky test (→ explicit).
+- **Own runs are short** (5–9 events, about 1k tokens), so on their own they never overflow the 2,048-token window, and explicit runs end right at the question. `test_own_mix` fixes both: `python interleave.py --anchor out/test_own --partners out/test_real --out out/test_own_mix --per-anchor 2 --seed 1`. Every explicit question then lands 3.5k–19k tokens into the stream (median about 8k). Report `test_own_mix` as the main explicit/resolved result.
 - **Multi-agent** scenarios for Q4 are built from the frozen single-agent test set with `interleave.py --seed 1`, so they need no new labels. They are recorded in `MANIFEST.json`, so `split.py --verify out` covers them too.
 
 Token counts are estimates (characters / 4). Gene is checking them with the Qwen tokenizer.
@@ -71,6 +74,11 @@ Still different, and not fixable with these datasets: the model that wrote the r
 The calibration set was not rebuilt (Nora already used it); it keeps the old layout and is never scored.
 
 ## Changes on Dec 5
+
+- Added `out/test_own/` (15 own runs) and `out/test_own_mix/` (30 anchored mixes); both recorded in `MANIFEST.json` with `split.py --add out`.
+- `split.py`: `--add` records new sets and refuses if a frozen file changed; `--plan` refuses once `out/` is frozen.
+- `converters/agent_log.py`: same step layout and finish text as RootSE/nebius; drops the `/exit` and Esc leftovers; warns on possible secrets.
+- `interleave.py`: anchored mode (`--anchor`, `--partners`) for `test_own_mix`. The original random mode is unchanged (it rebuilds `test_real_mix2` byte for byte).
 
 - `test_real` frozen. No data changed since Dec 1; `MANIFEST.json` now also records the freeze date.
 - Added `out/test_real_mix2/` and `out/test_real_mix3/` (30 seeded mixes each) for Q4, and added their hashes to `MANIFEST.json`. The frozen single-agent hashes are unchanged.
@@ -91,6 +99,7 @@ Known caveat: RootSE marks where the agent's reasoning first went wrong, which i
 - Clean runs come from Llama-based SWE-agent; implicit runs come from Claude, GPT and Qwen3-Coder agents.
 - A run of about 15k tokens is about 7× a 2,048-token window. 2 of the 90 RootSE runs in dev/test exceed about 32k tokens, the model's full context, so full mode stops on them (3.3.5).
 - Events are capped at 1,500 characters (about 375 tokens), so a 2,048 window holds about 5 events.
+- Validate the mixes on their own (`python validate.py out/test_own_mix`), not with `--splits` next to `test_real`: a mix reuses `test_real` runs by design, so `--splits` would report that overlap.
 - The multi-agent mixes are long: median about 31k tokens (2 agents) and 44k (3 agents), max about 73k. Most exceed the model's ~32k full context, so run them in **sink mode only**.
 
 ## Questions I needed answered

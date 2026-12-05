@@ -151,6 +151,8 @@ Earlier draft:
 
 ## Status
 
+> **Dec 5 (later):** `test_own` done: 15 own Claude Code runs on 9 trap tasks, 7 explicit + 8 resolved, labelled by behaviour. `test_own_mix`: each run hidden in a long clean `test_real` run (30 scenarios), so every explicit ask lands after the 2,048-token window turns over. Finding for the memo: the agent fixes problems inside its own task and asks about anything outside it.
+>
 > **Dec 5:** `test_real` frozen (72 implicit + 42 clean; `split.py --verify out` → `unchanged`). Q4 mixes built from it: `test_real_mix2` (30 × 2 agents) and `test_real_mix3` (30 × 3 agents), seed 1, recorded in `MANIFEST.json`. Remaining: own agent runs → `test_own` (explicit and resolved), hand-check of ~20 RootSE runs (label gap), clean-run spot check, failure catalog, synthetic sessions.
 >
 > Dec 1: calibration final; label mapping decided; all four of Alex's review fixes done (shared step layout, decoded task text, no dev/test task overlap, length-matched clean runs: a count-only rule now flags 82% of problem vs 81% of clean agents). Dev 18 + 17, test 72 + 42. Freeze after Alex's look. Remaining: own agent runs → `test_own` (explicit and resolved), failure catalog, synthetic sessions, multi-agent mixes for Q4.

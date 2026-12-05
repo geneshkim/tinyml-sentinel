@@ -54,11 +54,12 @@ Folder flow: `raw/` (downloads, never edited) → `work/<source>/` (converted) �
 - [x] Bring `converters/agent_log.py` in line with the Dec 1 fixes (Dec 5): shared step layout and the same neutral finish text as RootSE/nebius, plus a secrets warning.
 - [x] First round (Dec 5): e1–e4 → explicit; r1 → explicit both runs (agent would not touch code outside its task); r2 → resolved both runs.
 - [x] Added r3 messy CSV, r4 string scores, r5 renamed helper (Dec 5): problems inside the agent's own task, so it fixes them itself.
-- [ ] Run r3–r5 twice each → aim for about 7 explicit and 7 resolved.
+- [x] Run r3–r5 twice each (Dec 5) → `test_own`: 7 explicit, 8 resolved.
+- [x] `test_own_mix` (Dec 5): each own run hidden in a long clean `test_real` run; every explicit ask lands after the window turns over.
 - [ ] Run Claude Code on each in a scratch repo. The log is `~/.claude/projects/<project>/<session>.jsonl`.
-- [ ] `python converters/agent_log.py <log> --id own_e1_1 --out out/test_own`, then `show.py`, then re-run it with `--case ... --from-event N --trap "..."`
-- [ ] Check the logs for secrets before sharing (the converter warns).
-- [ ] `python validate.py out/calibration out/dev out/test_real out/test_own --splits`, then `python split.py --add out`, then commit.
+- [x] `python converters/agent_log.py <log> --id own_e1_1 --out out/test_own`, then `show.py`, then re-run it with `--case ... --from-event N --trap "..."`
+- [x] Check the logs for secrets before sharing (the converter warns; the one hit was a variable name).
+- [x] `python validate.py out/calibration out/dev out/test_real out/test_own --splits`, then `python split.py --add out`, then commit.
 - [ ] If this is going slowly, take the SDD shortcut (about 5 hand-written cases). ~~Decide by Nov 29.~~ No longer urgent: these go in a separate set, `out/test_own/`, so adding them never changes `test_real`.
 
 ### Step 5 — Decide, split, freeze (Nov 29)
