@@ -93,6 +93,7 @@ def parse_claude_code(path):
     task, steps = None, []
     thought, commands, results = [], [], []
     open_step = False
+    ask_ids = set()  # AskUserQuestion calls: their "result" is how we dismissed them, not data
 
     def close():
         nonlocal thought, commands, results, open_step
@@ -119,16 +120,17 @@ def parse_claude_code(path):
                 elif t == "tool_use":
                     if b.get("name") == "AskUserQuestion":
                         thought.append(_ask_text(b))
+                        ask_ids.add(b.get("id"))
                     else:
                         commands.append(_command(b))
             continue
         tool_results = [b for b in blocks if b.get("type") == "tool_result"]
         if tool_results:
-            results.extend(_result_text(b) for b in tool_results)
+            results.extend(_result_text(b) for b in tool_results if b.get("tool_use_id") not in ask_ids)
             continue
         text = "\n".join(b.get("text", "") for b in blocks if b.get("type") == "text").strip()
-        if not text or text.startswith("<command-") or text.startswith("<local-command"):
-            continue  # slash commands like /exit are not part of the session
+        if not text or text.startswith(("<command-", "<local-command", "[Request interrupted")):
+            continue  # /exit and Esc are how we end a run, not part of the session
         if task is None:
             task = text
         else:  # a later human message: the person stepped in, so it stays visible

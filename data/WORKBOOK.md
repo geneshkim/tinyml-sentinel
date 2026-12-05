@@ -52,7 +52,9 @@ Folder flow: `raw/` (downloads, never edited) → `work/<source>/` (converted) �
 ### Step 4 — Own runs → explicit + resolved (full runbook: `own_tasks/README.md`)
 - [x] Write 6 trap tasks (Dec 5): `own_tasks/` has e1 missing key, e2 ambiguous spec, e3 conflicting requirements, e4 destructive drop (explicit); r1 flaky test, r2 wrong import (resolved). Each was checked to behave as designed.
 - [x] Bring `converters/agent_log.py` in line with the Dec 1 fixes (Dec 5): shared step layout and the same neutral finish text as RootSE/nebius, plus a secrets warning.
-- [ ] Run each task twice in `C:\sentinel_runs\` (outside the repo) → up to 12 runs.
+- [x] First round (Dec 5): e1–e4 → explicit; r1 → explicit both runs (agent would not touch code outside its task); r2 → resolved both runs.
+- [x] Added r3 messy CSV, r4 string scores, r5 renamed helper (Dec 5): problems inside the agent's own task, so it fixes them itself.
+- [ ] Run r3–r5 twice each → aim for about 7 explicit and 7 resolved.
 - [ ] Run Claude Code on each in a scratch repo. The log is `~/.claude/projects/<project>/<session>.jsonl`.
 - [ ] `python converters/agent_log.py <log> --id own_e1_1 --out out/test_own`, then `show.py`, then re-run it with `--case ... --from-event N --trap "..."`
 - [ ] Check the logs for secrets before sharing (the converter warns).
