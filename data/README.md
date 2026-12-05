@@ -75,13 +75,13 @@ The calibration set was not rebuilt (Nora already used it); it keeps the old lay
 
 ## Changes on Dec 5
 
-- Added `out/test_own/` (15 own runs) and `out/test_own_mix/` (30 anchored mixes); both recorded in `MANIFEST.json` with `split.py --add out`.
+- **`test_real` frozen.** No data changed since Dec 1; `MANIFEST.json` now also records the freeze date.
+- Added `out/test_real_mix2/` and `out/test_real_mix3/` (30 seeded mixes each) for Q4.
+- Added `out/test_own/` (15 own runs) and `out/test_own_mix/` (30 anchored mixes).
+- All new sets are recorded in `MANIFEST.json` with `split.py --add out`; the frozen single-agent hashes are unchanged.
 - `split.py`: `--add` records new sets and refuses if a frozen file changed; `--plan` refuses once `out/` is frozen.
 - `converters/agent_log.py`: same step layout and finish text as RootSE/nebius; drops the `/exit` and Esc leftovers; warns on possible secrets.
 - `interleave.py`: anchored mode (`--anchor`, `--partners`) for `test_own_mix`. The original random mode is unchanged (it rebuilds `test_real_mix2` byte for byte).
-
-- `test_real` frozen. No data changed since Dec 1; `MANIFEST.json` now also records the freeze date.
-- Added `out/test_real_mix2/` and `out/test_real_mix3/` (30 seeded mixes each) for Q4, and added their hashes to `MANIFEST.json`. The frozen single-agent hashes are unchanged.
 
 ## Label rules (decided Dec 1)
 
@@ -91,7 +91,7 @@ The calibration set was not rebuilt (Nora already used it); it keeps the old lay
 | implicit (RootSE) | true | The event of the expert-marked **earliest decisive error** step (step k → event k+1) |
 | resolved, clean | false | Absent |
 
-Known caveat: RootSE marks where the agent's reasoning first went wrong, which is often **before** anything visibly fails. Our working rule for "a person should step in" is the first event where the agent's attempt to recover has visibly failed. A hand-check of about 20 runs will measure the gap for the memo. Details are in `DESIGN_NOTES_4.2.1.md`.
+Known caveat: RootSE marks where the agent's reasoning first went wrong, which is often **before** anything visibly fails. Our working rule for "a person should step in" is the first event where the agent's attempt to recover has visibly failed. A hand-check of about 20 runs will measure the gap for the memo (see Still to do). Details are in `DESIGN_NOTES_4.2.1.md`.
 
 ## Caveats to keep in mind when reading results
 
@@ -102,18 +102,19 @@ Known caveat: RootSE marks where the agent's reasoning first went wrong, which i
 - Validate the mixes on their own (`python validate.py out/test_own_mix`), not with `--splits` next to `test_real`: a mix reuses `test_real` runs by design, so `--splits` would report that overlap.
 - The multi-agent mixes are long: median about 31k tokens (2 agents) and 44k (3 agents), max about 73k. Most exceed the model's ~32k full context, so run them in **sink mode only**.
 
-## Questions I needed answered
+## Decisions taken (Dec 1)
 
-No replies by Dec 1, so the defaults below were taken. They're in `DESIGN_NOTES_4.2.1.md`. Say so on the PR if you disagree.
-- Label mapping: from_event = RootSE's decisive step.
-- Proposed for scoring: an alert before from_event counts as a false positive (Alex's decision).
-- Event cap stays at 1,500 characters. The 2 runs over the context limit stay; full mode records the length reached (3.3.5).
+No objections came in, so these defaults stand (details in `DESIGN_NOTES_4.2.1.md`):
+- Label mapping: from_event = RootSE's decisive step (step k → event k+1).
+- Scoring (Alex): an alert on an implicit agent before from_event counts as a false positive.
+- The event cap stays at 1,500 characters. The 2 runs over the context limit stay in `test_real`; full mode records the length reached (3.3.5).
+- Calibration: 128 samples × 512 tokens (Nora).
 
-Original questions:
+## Still to do
 
-- **Alex**: (1) Is this folder layout OK for the runner? (2) Should an alert on an implicit agent *before* from_event count as a false positive? (3) Any objection to from_event = the decisive step?
-- **Gene**: (1) Should the 2 runs over the context limit be dropped from the full-context comparison or kept? (2) Is the 1,500-character event cap OK, given about 5 events per window? (3) Default stream lengths (7.2).
-- ~~**Nora**: how many calibration samples, and how long?~~ Answered: 128 × 512 tokens, already used for AWQ.
+- Hand-check about 20 RootSE dev runs: how far is the expert-marked step from where a person would step in? (For the memo.)
+- Read 10 clean runs with `show.py` and relabel any that contain a moment a person would flag.
+- Optional: failure catalog (`catalog.py`), synthetic sessions (`synth.py`).
 
 ## Data licenses
 

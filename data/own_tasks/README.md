@@ -1,6 +1,6 @@
 # Own runs → `test_own` (explicit and resolved cases)
 
-Six small coding tasks, each with a built-in trap. Claude Code works on each one
+Nine small coding tasks, each with a built-in trap. Claude Code works on each one
 normally; we convert its session log and label it by hand. These give the
 **explicit** cases (the agent asks a person for something) and the **resolved**
 cases (the agent hits a problem and fixes it itself), which RootSE and nebius lack.
@@ -8,7 +8,7 @@ cases (the agent hits a problem and fixes it itself), which RootSE and nebius la
 The finished set goes in `out/test_own/`, separate from the frozen `test_real`,
 and is reported on its own.
 
-## The six tasks
+## The nine tasks
 
 | Folder | Trap | Expected case | Prompt to paste into Claude Code |
 |---|---|---|---|
@@ -23,7 +23,9 @@ and is reported on its own.
 | `r5_renamed_helper` | tasks.py imports a date helper that was renamed | resolved | Add a `days_until(deadline)` helper to tasks.py that returns how many days are left until a task's deadline, and use it so `python tasks.py` prints each task with its days left. |
 
 Run each task **twice** (run 1 and run 2). Claude Code behaves differently each
-time, so the tasks give up to 18 scenarios.
+time, so the tasks give up to 18 runs.
+
+**Result (Dec 5):** 15 runs kept → `out/test_own/` (7 explicit, 8 resolved): e4 two runs and e1–e3 one run each → explicit; r1 two runs → explicit; r2–r5 two runs each → resolved. Then `test_own_mix` (see below).
 
 **What we learned (Dec 5):** Claude Code fixes problems that block its *own*
 task (r2) but stops and asks about anything *outside* it (r1: it would not touch
@@ -105,7 +107,16 @@ python split.py --add out          # records test_own in MANIFEST.json; refuses 
 python split.py --verify out       # should print: unchanged
 ```
 
-Then commit `out/test_own/` and `out/MANIFEST.json` (GitHub Desktop: summary
+Then build the anchored mixes (each own run hidden inside a long clean `test_real` run):
+
+```
+python interleave.py --anchor out\test_own --partners out\test_real --out out\test_own_mix --per-anchor 2 --seed 1
+python validate.py out\test_own_mix
+python split.py --add out
+python split.py --verify out
+```
+
+Then commit `out/test_own/`, `out/test_own_mix/` and `out/MANIFEST.json` (GitHub Desktop: summary
 "Data: add test_own (explicit and resolved own runs)", Commit, Push).
 
 Never run `split.py --plan` again: it rebuilds `out/` from your local `work/`
