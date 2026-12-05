@@ -18,7 +18,7 @@ interleave.py          single-agent sessions -> multi-agent scenarios
 ```
 
 Folder flow: `raw/` (downloads, never edited) → `work/<source>/` (converted) → `out/<split>/` (what the runner reads).
-Keep `raw/`, `work/`, `out/` on the shared Drive, not in git (3.2.3). Only the code, `samples/` and `split_plan.json` go in the repo.
+`out/` (~13 MB) is committed to git; `raw/` and `work/` stay local (see `.gitignore`). This replaced the shared-Drive plan in SDD 3.2.3.
 
 ---
 
@@ -46,7 +46,7 @@ Keep `raw/`, `work/`, `out/` on the shared Drive, not in git (3.2.3). Only the c
 - [x] `python converters\nebius.py raw\nebius_sample.jsonl --out work\nebius_calib --kind calibration --n 128 --exclude work\nebius_clean` → 128 calibration (all unsolved)
 - [x] `python validate.py work\nebius_clean work\nebius_calib work\rootse --splits` → OK. The same issue can appear as both a solved and an unsolved run, so always build clean first and calibration second, with `--exclude`.
 - [ ] Read 10 clean runs with `show.py`. Are they really clean? Relabel any that contain a moment a person would flag as resolved.
-- [ ] Ask Nora how many calibration samples she wants, and how long they should be (median now about 4.7k tokens).
+- [x] Ask Nora how many calibration samples she wants, and how long they should be. Answered: 128 × 512 tokens, used Dec 1.
 - [ ] Optional: a second nebius shard for 80 clean runs and a closer length match.
 
 ### Step 4 — Own runs → explicit + resolved (Nov 27–28)
@@ -54,18 +54,18 @@ Keep `raw/`, `work/`, `out/` on the shared Drive, not in git (3.2.3). Only the c
 - [ ] Run Claude Code on each in a scratch repo. The log is `~/.claude/projects/<project>/<session>.jsonl`.
 - [ ] `python converters/agent_log.py <log> --id own_explicit_001 --out work/own_runs`, then `show.py`, then re-run it with `--case explicit --from-event N --trap "..."`
 - [ ] Check the logs for secrets before sharing.
-- [ ] If this is going slowly, take the SDD shortcut (about 5 hand-written cases). **Decide by Nov 29.**
+- [ ] If this is going slowly, take the SDD shortcut (about 5 hand-written cases). ~~Decide by Nov 29.~~ No longer urgent: these go in a separate set, `out/test_own/`, so adding them never changes `test_real`.
 
 ### Step 5 — Decide, split, freeze (Nov 29)
-- [ ] Finish the label mapping in DESIGN_NOTES (recommendation: option A). Alex reads it.
-- [ ] Edit `split_plan.json` counts, then run `python split.py --plan split_plan.json --out out`
-- [ ] `python validate.py out/calibration out/dev out/test_real --splits` → `OK`
-- [ ] Copy `out/` to Drive. Announce that the test set is frozen. From now on, `python split.py --verify out` should say `unchanged`.
+- [x] Finish the label mapping in DESIGN_NOTES (option A, decided Dec 1).
+- [x] Edit `split_plan.json` counts, then run `python split.py --plan split_plan.json --out out` (Dec 1)
+- [x] `python validate.py out/calibration out/dev out/test_real --splits` → `OK` (Dec 5)
+- [x] ~~Copy `out/` to Drive.~~ Not needed: `out/` is in git. Announce that the test set is frozen (Dec 5). From now on, `python split.py --verify out` should say `unchanged`.
 
 ### Step 6 — After the poster
 - [ ] `python catalog.py raw/rootse`, fill the `pattern` column, then `catalog.py --summarize`. Paste the result into the SDD failure catalog.
 - [ ] Synthetic sessions: `synth.py prompt` → a non-Qwen model → `synth.py ingest` → `split.py` (test_synth only)
-- [ ] Multi-agent mixes for Q4: `python interleave.py --in out/test_real --out out/test_real_mix3 --agents 3 --n 30`
+- [x] Multi-agent mixes for Q4 (Dec 5): `python interleave.py --in out/test_real --out out/test_real_mix2 --agents 2 --n 30 --seed 1`, and the same with `--agents 3` → `out/test_real_mix3`. Added to `MANIFEST.json`.
 
 ---
 
