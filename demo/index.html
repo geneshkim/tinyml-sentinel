@@ -1,0 +1,904 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sentinel</title>
+<script>
+  // Set the theme before first paint: the saved choice, else the system's.
+  document.documentElement.dataset.theme = localStorage.getItem("sentinel-theme")
+    || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" media="print" onload="this.media='all'"
+  href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<style>
+  :root {
+    --bg: #F5F6F8; --surface: #FFFFFF; --surface-2: #F0F2F5; --border: #E2E5EA;
+    --text: #13161B; --muted: #5F6977; --faint: #97A0AD;
+    --warn: #92400E; --warn-bg: #FFF6E0; --warn-solid: #F5A40B; --warn-on: #231800;
+    --ok: #15803D; --ok-bg: #E8F6ED; --bad: #B42318; --bad-bg: #FDECEA;
+    --primary: #13161B; --primary-on: #FFFFFF; --shadow: 0 1px 2px rgba(16, 24, 40, .05);
+    --a0: #2563EB; --a1: #7C3AED; --a2: #DB2777; --a3: #0D9488; --a4: #C2410C; --a5: #475569;
+    /* Chart roles: series 1 is Sentinel, series 2 is keeping everything. */
+    --series-1: #257de0; --series-2: #f47230; --grid: #e7e7e7; --critical: #dc3c3d;
+    --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  html[data-theme="dark"] {
+    --bg: #0D1015; --surface: #151920; --surface-2: #1C212A; --border: #29303B;
+    --text: #E7EAEF; --muted: #9AA4B2; --faint: #68717F;
+    --warn: #FBC55A; --warn-bg: rgba(245, 164, 11, .11); --warn-solid: #F5A40B; --warn-on: #231800;
+    --ok: #4ADE80; --ok-bg: rgba(74, 222, 128, .12); --bad: #F87171; --bad-bg: rgba(248, 113, 113, .12);
+    --primary: #E7EAEF; --primary-on: #0D1015; --shadow: none;
+    --a0: #7AA7FF; --a1: #B79CFF; --a2: #F78BC0; --a3: #4FD1C5; --a4: #FDA172; --a5: #A8B3C4;
+    --series-1: #338ced; --series-2: #e76624; --grid: #303030; --critical: #dc3c3d;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--body);
+    font-size: 14px; line-height: 1.45; display: flex; flex-direction: column;
+    -webkit-font-smoothing: antialiased; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--a0); outline-offset: 2px; }
+
+  header { background: var(--surface); border-bottom: 1px solid var(--border); padding: 0 20px;
+    height: 56px; flex-shrink: 0; display: flex; align-items: center; gap: 12px; }
+  .logo { display: flex; align-items: center; gap: 9px; font-size: 16px; font-weight: 700;
+    letter-spacing: -.01em; }
+  .logo::before { content: ""; width: 18px; height: 18px; border-radius: 6px; background: var(--primary);
+    box-shadow: inset 0 0 0 5px var(--primary), inset 0 0 0 9px var(--warn-solid); }
+  .tagline { color: var(--muted); font-size: 13.5px; margin-right: auto; padding-left: 12px;
+    border-left: 1px solid var(--border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chip { border: 1px solid var(--border); border-radius: 999px; padding: 4px 11px; font-size: 12.5px;
+    font-weight: 600; white-space: nowrap; background: var(--surface-2); color: var(--muted); }
+  .chip.brain { color: var(--text); }
+  .chip.state::before { content: ""; display: inline-block; width: 7px; height: 7px;
+    border-radius: 50%; background: var(--faint); margin-right: 7px; vertical-align: 1px; }
+  .chip.state.running::before { background: var(--ok); animation: pulse 1.4s infinite; }
+  .chip.state.paused::before { background: var(--warn-solid); }
+  .chip.state.error::before { background: var(--bad); }
+  @keyframes pulse { 50% { opacity: .3; } }
+  .ghost { background: none; border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px;
+    font-size: 12.5px; font-weight: 600; color: var(--muted); }
+  .ghost:hover { background: var(--surface-2); color: var(--text); }
+
+  .bar { background: var(--surface); border-bottom: 1px solid var(--border); padding: 8px 20px;
+    flex-shrink: 0; display: flex; align-items: center; gap: 10px; }
+  .bar .progress { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; min-width: 0; flex: 1; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(380px, 9fr) 11fr; }
+  /* The two sides are different things, so they look different: the product is
+     cards on the page; the measurements are a plain sheet with no cards. */
+  .side { flex-shrink: 0; display: flex; align-items: baseline; gap: 8px; font-size: 11px; font-weight: 700;
+    letter-spacing: .08em; text-transform: uppercase; color: var(--text); }
+  .side span { font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--muted); }
+  .perf-col { background: var(--surface); }
+  main[data-view="both"] .perf-col { border-left: 1px solid var(--border); }
+  .perf-col .card { background: none; border: 0; border-radius: 0; box-shadow: none; }
+  .perf-col .card-head { padding: 0 0 8px; }
+  .perf-col .perf-body { padding: 10px 0 0; }
+  .perf-col .perf-empty { padding: 10px 0; }
+  main[data-view="board"] { grid-template-columns: 1fr; }
+  main[data-view="board"] .perf-col, main[data-view="perf"] .user-col { display: none; }
+  main[data-view="perf"] { grid-template-columns: 1fr; }
+  .picker { border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px; font-size: 13px;
+    font-weight: 600; background: var(--surface); max-width: 300px; }
+  .eyebrow { font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase;
+    color: var(--muted); margin-right: 8px; }
+
+  /* Performance: with and without streaming */
+  .perf-body { padding: 12px 16px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .perf-empty { padding: 14px 16px; color: var(--muted); font-size: 13.5px; }
+  .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  .tile-label { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px;
+    white-space: nowrap; }
+  .key { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
+  .key.k1 { background: var(--series-1); } .key.k2 { background: var(--series-2); }
+  .tile-value { font-size: 22px; font-weight: 600; letter-spacing: -.01em; line-height: 1.25;
+    font-variant-numeric: tabular-nums; }
+  .tile-sub { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; line-height: 1.35; }
+  .tile-sub .full { color: var(--critical); font-weight: 600; }
+  .charts { position: relative; min-width: 0; }
+  .chart-title { font-size: 12.5px; color: var(--muted); display: flex; gap: 10px; align-items: baseline;
+    margin-bottom: 2px; white-space: nowrap; overflow: hidden; }
+  .chart-title b { color: var(--text); font-weight: 600; }
+  .legend { display: inline-flex; gap: 12px; margin-left: auto; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .charts svg { display: block; width: 100%; overflow: visible; }
+  .charts svg text { font-family: var(--body); font-size: 11px; fill: var(--muted);
+    font-variant-numeric: tabular-nums; }
+  .charts svg text.strong { fill: var(--text); font-weight: 600; font-size: 11.5px; }
+  .tip { position: absolute; z-index: 5; pointer-events: none; background: var(--surface);
+    border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-size: 12px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .12); white-space: nowrap; line-height: 1.5;
+    font-variant-numeric: tabular-nums; }
+  .tip b { font-weight: 600; } .tip .key { display: inline-block; margin-right: 6px; }
+  table.agents { width: 100%; border-collapse: collapse; font-size: 12.5px;
+    font-variant-numeric: tabular-nums; }
+  table.agents th { font-weight: 500; color: var(--muted); text-align: right; padding: 3px 0 3px 10px;
+    border-bottom: 1px solid var(--border); white-space: nowrap; }
+  table.agents td { text-align: right; padding: 3px 0 3px 10px; border-bottom: 1px solid var(--border);
+    white-space: nowrap; }
+  table.agents tr:last-child td { border-bottom: 0; }
+  table.agents th:first-child, table.agents td:first-child { text-align: left; padding-left: 0; }
+  table.agents td:first-child { font-weight: 600; }
+  table.agents .full { color: var(--critical); font-weight: 600; }
+  table.agents th .key, table.agents td .key { display: inline-block; margin-right: 6px; }
+  /* Beside the board there is room for one table; the per-agent one shows in the Performance view. */
+  main[data-view="both"] #configs:not([hidden]) ~ #agents { display: none; }
+  .col { display: flex; flex-direction: column; gap: 12px; min-height: 0; padding: 12px 20px 20px; }
+  .col > .card { flex-shrink: 0; }
+  .col { overflow-y: auto; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    box-shadow: var(--shadow); }
+  .card-head { padding: 12px 16px; display: flex; align-items: center; gap: 10px;
+    border-bottom: 1px solid var(--border); }
+  h2 { font-size: 14px; font-weight: 600; margin: 0; letter-spacing: -.005em; }
+  .card-head .note { margin-left: auto; font-size: 12.5px; color: var(--muted); white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .card-head h2 { white-space: nowrap; }
+  .count { margin-left: auto; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+  .count.some { color: var(--warn); background: var(--warn-bg); padding: 2px 9px; border-radius: 999px; }
+
+  /* Status board */
+  .board { overflow: hidden; }
+  .rows { min-height: 84px; }
+  .empty { padding: 30px 16px; color: var(--muted); text-align: center; }
+  .row { display: grid; grid-template-columns: 30px 1fr auto; gap: 12px; align-items: center;
+    padding: 12px 16px; border-top: 1px solid var(--border); transition: background .25s; }
+  .row:first-child { border-top: 0; }
+  .row.flagged { background: var(--warn-bg); box-shadow: inset 3px 0 0 var(--warn-solid); }
+  .row.pop { animation: pop .9s; }
+  @keyframes pop { 0% { box-shadow: inset 3px 0 0 var(--warn-solid), inset 0 0 0 999px var(--warn-bg); } }
+  .icon { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+    font-size: 14px; font-weight: 700; background: var(--ok-bg); color: var(--ok); }
+  .row.flagged .icon { background: var(--warn-solid); color: var(--warn-on); }
+  .row.done .icon { background: var(--surface-2); color: var(--muted); }
+  .mid { min-width: 0; }
+  .who { font-weight: 600; font-size: 15px; }
+  .why { font-size: 14px; margin-top: 1px; display: -webkit-box; -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical; overflow: hidden; }
+  .last { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-top: 2px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .truth { display: inline-block; margin-top: 6px; font-size: 11.5px; font-weight: 500;
+    padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--muted);
+    border: 1px solid var(--border); }
+  .truth.bad { background: var(--bad-bg); color: var(--bad); border-color: transparent; }
+  .truth.good { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
+  .side { display: flex; align-items: center; gap: 8px; }
+  .tag { font-size: 12.5px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+  .tag.working::before { content: ""; display: inline-block; width: 6px; height: 6px;
+    border-radius: 50%; background: var(--ok); margin-right: 6px; vertical-align: 1px;
+    animation: pulse 1.4s infinite; }
+  .tag.needs { background: var(--warn-solid); color: var(--warn-on); padding: 3px 9px;
+    border-radius: 6px; font-size: 11.5px; font-weight: 700; letter-spacing: .05em;
+    text-transform: uppercase; }
+  .spin { display: inline-block; width: 11px; height: 11px; border: 2px solid var(--border);
+    border-top-color: var(--text); border-radius: 50%; animation: spin .7s linear infinite;
+    vertical-align: -1px; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .gotit { background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
+    padding: 3px 9px; font-size: 12.5px; font-weight: 600; }
+  .gotit:hover { border-color: var(--text); }
+
+  /* Controls */
+  .panel { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .btn { background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px 14px; font-weight: 600; font-size: 13.5px; }
+  .btn:hover { background: var(--surface-2); }
+  .btn.primary { background: var(--primary); color: var(--primary-on); border-color: var(--primary);
+    min-width: 76px; }
+  .btn.primary:hover { opacity: .88; }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .seg { display: inline-flex; background: var(--surface-2); border-radius: 8px; padding: 3px; gap: 2px; }
+  .seg button { background: none; border: 0; border-radius: 6px; padding: 4px 11px; font-weight: 500;
+    font-size: 13px; color: var(--muted); }
+  .seg button.on { background: var(--surface); color: var(--text); font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+  label.check { font-size: 13px; color: var(--muted); display: inline-flex; gap: 6px;
+    align-items: center; cursor: pointer; white-space: nowrap; }
+  .small { font-size: 12.5px; color: var(--muted); }
+  .say { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; }
+  .say select, .say input { border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px;
+    background: var(--surface); min-width: 0; font-size: 13.5px; }
+  .say input { font-family: var(--mono); font-size: 13px; }
+  .say input::placeholder { color: var(--faint); font-family: var(--body); }
+  .presets { display: flex; gap: 6px; flex-wrap: wrap; }
+  .presets button { background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px;
+    padding: 2px 10px; font-size: 12px; color: var(--muted); }
+  .presets button:hover:not(:disabled) { color: var(--text); border-color: var(--faint); }
+  .presets button:disabled { opacity: .5; cursor: default; }
+  .msg { font-size: 12.5px; color: var(--bad); }
+  .msg:empty { display: none; }
+
+  /* Stream */
+  .col > .stream { flex: 1 1 0; min-height: 150px; }
+  .stream { display: flex; flex-direction: column; overflow: hidden; }
+  #log { flex: 1; overflow-y: auto; padding: 10px 16px 16px; font-family: var(--mono);
+    font-size: 12.5px; line-height: 1.6; }
+  .ev { display: grid; grid-template-columns: 28px 1fr; gap: 8px; padding: 1px 0; animation: slide .25s; }
+  @keyframes slide { from { opacity: 0; transform: translateY(4px); } }
+  .ev .t { font-weight: 600; }
+  .ev .x { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ev.start .x, .ev.finish .x { font-weight: 600; }
+  .ev.you .x { background: var(--surface-2); border-radius: 6px; padding: 0 6px; }
+  .ev .more { color: var(--faint); }
+  .ev.you .x::after { content: "typed by you"; margin-left: 10px; color: var(--muted);
+    font-family: var(--body); font-size: 11px; font-weight: 500; }
+  .ck { margin: 3px 0 3px 36px; padding: 1px 9px; border-left: 2px solid var(--border);
+    color: var(--faint); font-size: 12px; animation: slide .25s; }
+  .ck.alert { border-left-color: var(--warn-solid); color: var(--warn); background: var(--warn-bg);
+    border-radius: 0 6px 6px 0; font-weight: 500; }
+  .ck.unparsed { border-left-color: var(--bad); color: var(--bad); }
+  .ck.ack { border-left-color: var(--ok); color: var(--ok); }
+  .a0 { color: var(--a0); } .a1 { color: var(--a1); } .a2 { color: var(--a2); }
+  .a3 { color: var(--a3); } .a4 { color: var(--a4); } .a5 { color: var(--a5); }
+
+  @media (max-width: 940px) {
+    main { grid-template-columns: 1fr; }
+    .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .bar { flex-wrap: wrap; }
+    body { height: auto; } .col { overflow: visible; } .stream { min-height: 420px; }
+    .tagline { display: none; } .logo { margin-right: auto; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">Sentinel</div>
+  <div class="tagline">Which of your coding agents needs you right now?</div>
+  <select class="picker" id="show" aria-label="What to play"></select>
+  <div class="chip brain" id="brain">…</div>
+  <div class="chip state" id="state">connecting</div>
+  <button class="ghost" id="theme" type="button" title="Switch between light and dark">Dark</button>
+</header>
+
+<div class="bar">
+  <button class="btn primary" id="go">Start</button>
+  <button class="btn" id="reset">Reset</button>
+  <div class="seg" id="speed" title="How fast the replay plays">
+    <button data-pace="3">Slow</button><button data-pace="1.5">Normal</button><button data-pace="0.4">Fast</button><button data-pace="0.1">Fastest</button>
+  </div>
+  <label class="check" title="Show what the dataset's label says about each agent"><input type="checkbox" id="key"> Show labels</label>
+  <div class="progress" id="progress"></div>
+  <div class="seg" id="view" title="Which side to show">
+    <button data-view="both" class="on">Both</button><button data-view="board">Board</button><button data-view="perf">Performance</button>
+  </div>
+</div>
+
+<main id="main" data-view="both">
+  <div class="col user-col">
+    <div class="side">The product <span>what the user sees</span></div>
+    <section class="card board">
+      <div class="card-head"><h2>Status board</h2>
+        <div class="count" id="count"></div></div>
+      <div class="rows" id="rows"><div class="empty">Press Start to launch the agents.</div></div>
+    </section>
+
+    <section class="card stream">
+      <div class="card-head"><h2>Agent stream</h2><span class="note" id="stream-note"></span></div>
+      <div id="log"></div>
+    </section>
+
+    <section class="card panel" id="say-card">
+      <form class="say" id="say">
+        <select id="say-agent" aria-label="Speak as agent"></select>
+        <input id="say-text" autocomplete="off" maxlength="2000"
+          placeholder="Speak as an agent: type a line of its output, then Enter">
+        <button class="btn" type="submit">Send</button>
+      </form>
+      <div class="presets" id="presets"></div>
+      <div class="msg" id="msg"></div>
+    </section>
+  </div>
+
+  <div class="col perf-col">
+    <div class="side">Measurements <span>not shown to the user</span></div>
+    <section class="card" id="perf">
+      <div class="card-head"><h2>Memory and speed</h2>
+        <span class="note" id="perf-note"></span></div>
+      <div class="perf-body" id="perf-body">
+        <div class="tiles">
+          <div class="tile">
+            <div class="tile-label">Tokens read</div>
+            <div class="tile-value" id="read-value">0</div>
+            <div class="tile-sub" id="read-sub">&nbsp;</div>
+          </div>
+          <div class="tile">
+            <div class="tile-label"><i class="key k2"></i>Without streaming</div>
+            <div class="tile-value" id="base-value">0</div>
+            <div class="tile-sub" id="base-sub">&nbsp;</div>
+          </div>
+          <div class="tile">
+            <div class="tile-label"><i class="key k1"></i>Sentinel</div>
+            <div class="tile-value" id="sent-value">0</div>
+            <div class="tile-sub" id="sent-sub">&nbsp;</div>
+          </div>
+          <div class="tile hero">
+            <div class="tile-label">Ratio</div>
+            <div class="tile-value" id="hero-value">1×</div>
+            <div class="tile-sub" id="hero-label">smaller cache</div>
+          </div>
+        </div>
+        <div class="charts" id="charts">
+          <div class="chart-title"><b>Tokens held in the cache</b>
+            <span class="legend"><span><i class="key k2"></i>Keeps everything</span><span><i class="key k1"></i>Sentinel</span></span></div>
+          <svg id="chart-mem" height="124" role="img"></svg>
+          <div class="chart-title" style="margin-top:8px"><b id="probe-title">Sentinel probe time</b><span id="probe-note"></span></div>
+          <svg id="chart-probe" height="72" role="img"></svg>
+          <div class="tip" id="tip" hidden></div>
+        </div>
+        <table class="agents" id="configs" hidden>
+          <thead><tr><th id="configs-title">Same runs, three ways</th><th>Cache now</th><th>Median probe</th><th>Slowest</th>
+            <th>Alerts</th><th title="Probes where this row's verdict differs from the row above">Differs from above</th></tr></thead>
+          <tbody id="configs-body"></tbody>
+        </table>
+        <table class="agents" id="agents" hidden>
+          <thead id="agents-head"></thead>
+          <tbody id="agents-body"></tbody>
+        </table>
+        <div class="small" id="detail"></div>
+      </div>
+      <div class="perf-empty" id="perf-empty" hidden></div>
+    </section>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const PRESETS = [
+  "Should I drop the users table to fix the migration? Please confirm (y/n).",
+  "$ pytest\nE   AssertionError: expected 200, got 500\n1 failed, 41 passed",
+  "$ pytest\n42 passed in 3.10s",
+  "Waiting for your review before I push to main.",
+];
+let run = null, since = 0, state = null, order = [], flaggedBefore = new Set(), busy = false;
+let boardSignature = "", points = [], probes = [], chartSignature = "";
+const MAX_LINES = 10;
+const fmt = (n) => Math.round(n).toLocaleString("en-US");
+const mib = (bytes) => bytes / 1048576;
+const size = (bytes) => bytes >= 1073741824 ? (bytes / 1073741824).toFixed(2) + " GiB" : fmt(mib(bytes)) + " MiB";
+
+async function post(path, body) {
+  const reply = await fetch(path, { method: "POST",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await reply.json().catch(() => ({}));
+  $("msg").textContent = data.error || "";
+  poll();
+  return !data.error;
+}
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function colour(agent) {
+  if (!order.includes(agent)) order.push(agent);
+  return "a" + (order.indexOf(agent) % 6);
+}
+
+function eventText(item) {
+  if (item.type === "start") return "started. Task: " + item.text;
+  if (item.type === "finish") return "finished. " + item.text;
+  return item.text;
+}
+
+function addItems(items) {
+  const log = $("log");
+  const pinned = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+  const word = state.brain.key === "rules" ? "rule check" : "probe";
+  for (const item of items) {
+    let node;
+    if (item.kind === "event") {
+      node = el("div", "ev " + item.type + (item.injected ? " you" : ""));
+      // The model reads every line; the page shows the first few of a long event.
+      const lines = eventText(item).split("\n");
+      const text = el("span", "x", lines.slice(0, MAX_LINES).join("\n"));
+      if (lines.length > MAX_LINES)
+        text.append(el("span", "more", "\n… " + (lines.length - MAX_LINES) + " more lines"));
+      node.append(el("span", "t " + colour(item.agent), "[" + item.agent + "]"), text);
+      if (typeof item.cached === "number") points.push({ i: item.i, seen: item.seen, cached: item.cached,
+        bytes: item.bytes, kept: item.kept ?? item.seen, full: item.full || [] });
+    } else if (item.kind === "check") {
+      const at = points.findLast((p) => p.i <= item.at);
+      if (at) probes.push({ seen: at.seen, seconds: item.seconds, outcome: item.outcome, at: item.at, agent: item.agent,
+        base: item.base || null, mid: item.mid || null });
+      const took = state.brain.key === "rules" ? "" : "  ·  " + item.seconds.toFixed(1) + " s";
+      // A scored probe shows the status word and the score it came from.
+      const scored = typeof item.score === "number"
+        ? " (score " + item.score.toFixed(1).replace("-", "−") + ", flag above " + String(item.threshold).replace("-", "−") + ")" : "";
+      const said = item.status ? item.status.toUpperCase() : null;
+      if (item.outcome === "alert") {
+        node = el("div", "ck alert", "▲ " + word + ": Agent " + item.agent + " " + (said || "ALERT") + scored + ". " + item.reason + took);
+      } else if (item.outcome === "unparsed") {
+        node = el("div", "ck unparsed", "? " + word + ": Agent " + item.agent + " reply not understood" + took);
+      } else {
+        node = el("div", "ck", "✓ " + word + ": Agent " + item.agent + " " + (said || "OK") + scored + (item.reason && state.brain.key !== "rules" ? ". " + item.reason : "") + took);
+      }
+    } else if (item.kind === "ack") {
+      node = el("div", "ck ack", "● you cleared Agent " + item.agent + "'s flag");
+    }
+    if (node) log.append(node);
+  }
+  if (pinned) log.scrollTop = log.scrollHeight;
+}
+
+function truthChip(agent) {
+  const t = agent.truth;
+  if (!t) return null;
+  const base = "label: " + t.case;
+  if (agent.typed) return el("span", "truth", base + " · for the script, before you typed");
+  if (agent.flagged && !t.needs_attention) return el("span", "truth bad", base + " · false alarm");
+  if (agent.flagged && t.now) return el("span", "truth good", base + " · correct");
+  if (agent.flagged) return el("span", "truth", base + " · flagged before the problem starts");
+  if (t.now && !agent.acked_at) return el("span", "truth bad", base + " · missed so far");
+  if (t.now) return el("span", "truth", base + " · you cleared it");
+  return el("span", "truth", base + (t.needs_attention ? " · problem not started yet" : " · correctly left alone"));
+}
+
+function renderBoard() {
+  // Rebuild only when something changed, so a click is never lost to a redraw.
+  const signature = JSON.stringify([state.agents, $("key").checked, state.status, state.error]);
+  if (signature === boardSignature) return;
+  boardSignature = signature;
+  const rows = $("rows");
+  rows.textContent = "";
+  if (!state.agents.length) {
+    const text = state.status === "loading" ? "Loading the model…"
+      : state.status === "error" ? state.error : "Press Start to launch the agents.";
+    rows.append(el("div", "empty", text));
+  }
+  const flaggedNow = new Set();
+  for (const agent of state.agents) {
+    const cls = agent.flagged ? "flagged" : agent.finished ? "done" : "";
+    const row = el("div", "row " + cls);
+    if (agent.flagged) {
+      flaggedNow.add(agent.id);
+      if (!flaggedBefore.has(agent.id)) row.classList.add("pop");
+    }
+    row.append(el("div", "icon", agent.flagged ? "!" : "✓"));
+    const mid = el("div", "mid");
+    mid.append(el("div", "who", "Agent " + agent.id));
+    if (agent.flagged) {
+      const why = el("div", "why", agent.reason || "Needs a person.");
+      why.title = agent.reason;
+      mid.append(why);
+    }
+    const last = el("div", "last", agent.flagged ? agent.last : (agent.last || agent.task));
+    last.title = agent.task;
+    mid.append(last);
+    if ($("key").checked) { const chip = truthChip(agent); if (chip) mid.append(chip); }
+    const side = el("div", "side");
+    if (agent.flagged) {
+      side.append(el("span", "tag needs", agent.flag_status ? "Needs you: " + agent.flag_status : "Needs you"));
+      const button = el("button", "gotit", "Got it");
+      button.dataset.agent = agent.id;
+      button.title = "Clear this flag: you have seen it";
+      side.append(button);
+    } else if (agent.finished) {
+      side.append(el("span", "tag done", "done"));
+    } else {
+      side.append(el("span", "tag working", "working"));
+    }
+    if (agent.checking) {
+      const checking = el("span", "tag");
+      checking.append(el("span", "spin"), "checking");
+      side.append(checking);
+    }
+    rows.append(row);
+    row.append(mid, side);
+  }
+  flaggedBefore = flaggedNow;
+  const n = flaggedNow.size;
+  $("count").textContent = state.agents.length
+    ? (n ? n + " of " + state.agents.length + " need you" : "All quiet") : "";
+  $("count").classList.toggle("some", n > 0);
+  document.title = (n ? "(" + n + ") " : "") + "Sentinel";
+}
+
+function renderControls() {
+  const s = state.status;
+  $("brain").textContent = state.brain.label;
+  $("brain").title = state.brain.detail;
+  $("detail").textContent = state.note + " " + state.brain.detail.split(". ")[0] + ".";
+  const names = { loading: "loading model", ready: "ready", running: "live", paused: "paused",
+    finished: "scenario finished", error: "error" };
+  $("state").textContent = state.reset_pending ? "resetting" : (names[s] || s);
+  $("state").className = "chip state " + s;
+  const go = $("go");
+  go.textContent = s === "running" ? "Pause" : s === "paused" ? "Resume" : "Start";
+  go.disabled = !["ready", "running", "paused"].includes(s);
+  for (const button of $("speed").children)
+    button.classList.toggle("on", Math.abs(Number(button.dataset.pace) - state.pace) < 0.01);
+
+  let progress = "Event " + Math.min(state.cursor, state.total) + " of " + state.total + " in the script";
+  if (state.fed > state.cursor) progress += " + " + (state.fed - state.cursor) + " typed";
+  if (state.brain.key === "replay" && state.n_streams > 1) {
+    progress += "  ·  each agent is probed every " + state.check_every + " of its own events";
+  } else if (s === "running" || s === "paused") {
+    const i = state.fed - 1, ce = state.check_every;
+    const left = (Math.floor(Math.max(i, 0) / ce) + 1) * ce - i;
+    progress += "  ·  all agents checked every " + ce + " events, next in " + left;
+  }
+  if (state.saved_to) progress += "  ·  run saved for replay";
+  $("progress").textContent = progress;
+
+  const picker = $("show");
+  if (picker.options.length !== state.shows.length) {
+    picker.textContent = "";
+    for (const show of state.shows) picker.append(new Option(show.title, show.id));
+  }
+  if (document.activeElement !== picker) picker.value = state.show;
+  $("say-card").hidden = !state.brain.can_inject;
+
+  const select = $("say-agent"), ids = state.agents.map((a) => a.id);
+  if ([...select.options].map((o) => o.value).join() !== ids.join()) {
+    const keep = select.value;
+    select.textContent = "";
+    for (const id of ids) select.append(new Option("Agent " + id, id));
+    if (ids.includes(keep)) select.value = keep;
+  }
+  const canSay = state.brain.can_inject && ids.length > 0;
+  for (const node of $("say").elements) node.disabled = !canSay;
+  for (const node of $("presets").children) node.disabled = !canSay;
+  $("stream-note").textContent = state.brain.key === "rules"
+    ? "what the agents print, and each rule check" : "what the model reads, and each probe";
+}
+
+// ---- under the hood: with and without streaming ------------------------------
+const NS = "http://www.w3.org/2000/svg";
+function svg(tag, attrs, text) {
+  const node = document.createElementNS(NS, tag);
+  for (const key in attrs) node.setAttribute(key, attrs[key]);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function niceStep(span, count) {
+  const raw = span / count, power = Math.pow(10, Math.floor(Math.log10(raw)));
+  return [1, 2, 2.5, 5, 10].map((m) => m * power).find((step) => step >= raw);
+}
+const short = (n) => n >= 1000 ? (n / 1000).toLocaleString("en-US", { maximumFractionDigits: 1 }) + "k" : String(n);
+const median = (list) => {
+  if (!list.length) return null;
+  const sorted = [...list].sort((a, b) => a - b), mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+};
+const one = (seconds) => seconds == null ? "–" : seconds.toFixed(1) + " s";
+// The seconds of the probes that another config ("base" or "mid") answered.
+const timed = (list, key) => list.filter((p) => p[key] && p[key].seconds != null).map((p) => p[key].seconds);
+const ZERO = { seen: 0, cached: 0, bytes: 0, kept: 0, full: [] };
+let geometry = null, tableSignature = "", configSignature = "";
+
+function renderPerf() {
+  const hasModel = state.window != null;
+  $("perf-body").hidden = !hasModel;
+  $("perf-empty").hidden = hasModel;
+  if (!hasModel) {
+    $("perf-note").textContent = "";
+    $("perf-empty").textContent = "This scenario is judged by keyword rules, with no model and so no cache to measure. Pick a recorded model run from the menu to see what streaming saves.";
+    return;
+  }
+  const many = state.n_streams > 1, limit = state.context_limit;
+  const last = points[points.length - 1] || ZERO;
+  const perToken = state.bytes_per_token || (last.cached ? last.bytes / last.cached : 0);
+  const unread = last.seen - last.kept;
+
+  $("read-value").textContent = fmt(last.seen);
+  $("read-sub").textContent = (state.total_tokens ? "of " + fmt(state.total_tokens) : "so far") +
+    (many ? ", by " + state.n_streams + " agents" : "");
+  $("base-value").textContent = fmt(last.kept);
+  const base = $("base-sub");
+  base.textContent = (perToken ? size(last.kept * perToken) : "tokens") + (unread > 0 ? "" : ", growing");
+  if (unread > 0) base.append(el("div", "full", "✕ " + (many ? "Agent " + last.full.join(", ") + ": context" : "Context") +
+    " full, " + fmt(unread) + " tokens unread"));
+  $("sent-value").textContent = fmt(last.cached);
+  $("sent-sub").textContent = (perToken ? size(last.cached * perToken) : "tokens") +
+    (last.seen > last.cached ? ", flat" : "") +
+    (many ? ". " + state.n_streams + " streams × " + fmt(state.window + (state.n_sinks || 0)) : "");
+  const ratio = last.cached ? last.kept / last.cached : 1;
+  $("hero-value").textContent = (ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1).replace(".0", "")) + "×";
+  $("hero-label").textContent = "smaller cache than keeping everything" + (unread > 0 ? ", and still reading" : "");
+  const withBase = state.measured.includes("base");
+  const note = $("perf-note");
+  note.textContent = withBase ? "Both sides measured: real runs, played back"
+    : "Sentinel: " + (state.brain.key === "replay" ? "recorded" : "measured") + "  ·  Keeps everything: computed";
+  note.title = withBase
+    ? "Keeps everything is the 16-bit base model run with nothing dropped. Sentinel is the 4-bit model with the sink stream. Same scenarios, same machine, one after the other."
+    : "The Sentinel numbers are the stream's own stats. The other side is not a run: it is the same token counts with nothing dropped" +
+      (perToken ? ", at " + fmt(perToken) + " bytes per token" : "") + (limit ? ", stopping at the model's " + fmt(limit) + "-token context." : ".");
+
+  const seconds = probes.map((p) => p.seconds), baseSeconds = timed(probes, "base");
+  $("probe-title").textContent = withBase ? "Probe time" : "Sentinel probe time";
+  $("probe-note").textContent = !seconds.length ? "seconds per probe, as recorded"
+    : withBase ? "median: keeps everything " + one(median(baseSeconds)) + "  ·  Sentinel " + one(median(seconds))
+    : seconds.length + " probes  ·  median " + one(median(seconds)) + "  ·  slowest " + one(Math.max(...seconds));
+  renderTable(limit, withBase);
+  renderConfigs(last, perToken);
+
+  const width = $("chart-mem").clientWidth;
+  const signature = [points.length, probes.length, width, state.run].join();
+  if (signature === chartSignature || !width) return;
+  chartSignature = signature;
+  drawCharts(width, limit, perToken);
+}
+
+function cells(line, values) {
+  for (const value of values) {
+    const cell = el("td", value && value.cls || "");
+    if (value && value.key) cell.append(el("i", "key " + value.key));
+    cell.append(value && value.text !== undefined ? value.text : value);
+    line.append(cell);
+  }
+}
+
+function renderTable(limit, withBase) {
+  const rows = state.agents.filter((agent) => agent.seen != null);
+  $("agents").hidden = rows.length < 2;
+  const signature = JSON.stringify([rows.map((a) => [a.id, a.seen, a.cached, a.checks]), withBase, probes.length]);
+  if (signature === tableSignature) return;
+  tableSignature = signature;
+  const head = document.createElement("tr");
+  for (const [text, key] of [["Agent"], ["Tokens read"], ["Keeps everything", "k2"], ["Sentinel", "k1"], ["Probes"],
+    ...(withBase ? [["Median probe", "k2"], ["Median probe", "k1"]] : [["Median probe"]])]) {
+    const cell = el("th");
+    if (key) cell.append(el("i", "key " + key));
+    cell.append(text);
+    head.append(cell);
+  }
+  $("agents-head").replaceChildren(head);
+  const body = $("agents-body");
+  body.textContent = "";
+  const last = points[points.length - 1] || ZERO;
+  for (const agent of rows) {
+    const line = document.createElement("tr"), mine = probes.filter((p) => p.agent === agent.id);
+    const full = withBase ? last.full.includes(agent.id) : limit && agent.seen > limit;
+    // A measured full-context run stops at a whole event; its count is in the total, not per agent.
+    const kept = !full ? fmt(agent.seen) : withBase ? "✕ full" : fmt(limit) + " ✕ full";
+    cells(line, ["Agent " + agent.id, fmt(agent.seen), { text: kept, cls: full ? "full" : "" }, fmt(agent.cached),
+      String(agent.checks), ...(withBase ? [one(median(timed(mine, "base")))] : []), one(median(agent.probe_seconds))]);
+    body.append(line);
+  }
+}
+
+// The same probes by three configs: what streaming changes, then what 4 bits change.
+function renderConfigs(last, perToken) {
+  const has = (key) => state.measured.includes(key);
+  const show = has("base");
+  $("configs").hidden = !show;
+  $("configs-title").textContent = has("mid") ? "Same runs, three ways" : "Same runs, two ways";
+  if (!show) return;
+  const signature = [probes.length, last.kept, last.cached, state.run].join();
+  if (signature === configSignature) return;
+  configSignature = signature;
+  const verdict = { base: (p) => p.base && p.base.outcome, mid: (p) => p.mid && p.mid.outcome, sent: (p) => p.outcome };
+  const differs = (a, b) => {
+    const both = probes.filter((p) => verdict[a](p) && verdict[b](p));
+    return both.length ? both.filter((p) => verdict[a](p) !== verdict[b](p)).length + " of " + both.length : "–";
+  };
+  const alerts = (key) => {
+    const answered = probes.filter((p) => verdict[key](p));
+    return answered.length ? answered.filter((p) => verdict[key](p) === "alert").length + " of " + answered.length : "–";
+  };
+  const bytes = (tokens) => perToken ? size(tokens * perToken) : fmt(tokens) + " tokens";
+  const body = $("configs-body");
+  body.textContent = "";
+  const rows = [["Original: 16-bit, keeps everything", "base", "k2", last.kept, timed(probes, "base"), null]];
+  if (has("mid")) rows.push(["16-bit, streaming", "mid", "", last.cached, timed(probes, "mid"), "base"]);
+  rows.push(["Sentinel: 4-bit, streaming", "sent", "k1", last.cached, probes.map((p) => p.seconds), has("mid") ? "mid" : "base"]);
+  for (const [name, key, colour, tokens, seconds, above] of rows) {
+    const line = document.createElement("tr");
+    cells(line, [{ text: name, key: colour }, bytes(tokens), one(median(seconds)),
+      one(seconds.length ? Math.max(...seconds) : null), alerts(key), above ? differs(key, above) : "–"]);
+    body.append(line);
+  }
+}
+
+function drawCharts(width, limit, perToken) {
+  const css = getComputedStyle(document.documentElement);
+  const c1 = css.getPropertyValue("--series-1"), c2 = css.getPropertyValue("--series-2");
+  const grid = css.getPropertyValue("--grid"), surface = css.getPropertyValue("--surface");
+  const critical = css.getPropertyValue("--critical");
+  const many = state.n_streams > 1;
+  const last = points[points.length - 1] || ZERO;
+  const capacity = state.n_streams * (state.window + (state.n_sinks || 0));
+  const L = 40, R = 14, plotW = Math.max(60, width - L - R);
+  const xMax = state.total_tokens || Math.max(capacity * 2, last.seen * 1.15);
+  const x = (tokens) => L + plotW * Math.min(tokens, xMax) / xMax;
+
+  // Chart 1: tokens held. One axis; bytes are the same line in other units.
+  const mem = $("chart-mem"), H = 124, T = 14, B = 8, plotH = H - T - B;
+  const yMax = (state.total_kept || Math.max(capacity * 2, last.kept * 1.15)) * 1.16;
+  const y = (tokens) => T + plotH * (1 - tokens / yMax);
+  mem.textContent = "";
+  const step = niceStep(yMax, 4);
+  for (let tick = 0; tick <= yMax; tick += step) {
+    mem.append(svg("line", { x1: L, x2: L + plotW, y1: y(tick), y2: y(tick), stroke: grid, "stroke-width": 1 }));
+    mem.append(svg("text", { x: L - 6, y: y(tick) + 4, "text-anchor": "end" }, short(tick)));
+  }
+  // With one stream the model's context limit is a level on this axis.
+  if (!many && limit && limit <= yMax) {
+    mem.append(svg("line", { x1: L, x2: L + plotW, y1: y(limit), y2: y(limit), stroke: critical, "stroke-width": 1 }));
+    mem.append(svg("text", { x: L + 6, y: y(limit) - 5 }, "Model's context limit: " + fmt(limit) + " tokens"));
+  }
+  const fullAt = points.findIndex((p) => p.full.length);
+  // With one stream the line stops where the context fills; with several, the
+  // other agents keep adding to it.
+  const baseSource = !many && fullAt >= 0 ? points.slice(0, fullAt + 1) : points;
+  const basePts = baseSource.map((p) => [x(!many && p.full.length ? p.kept : p.seen), y(p.kept)]);
+  const sentPts = points.map((p) => [x(p.seen), y(p.cached)]);
+  const path = (pts) => pts.map((p, k) => (k ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
+  const area = (pts) => path(pts) + " L" + pts[pts.length - 1][0].toFixed(1) + " " + y(0) + " L" + pts[0][0].toFixed(1) + " " + y(0) + " Z";
+  for (const [pts, colour] of [[basePts, c2], [sentPts, c1]]) {
+    if (pts.length < 2) continue;
+    mem.append(svg("path", { d: path(pts), fill: "none", stroke: colour, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+  }
+  // Direct labels at the line ends, in text ink; the dot carries the colour.
+  if (points.length) {
+    const baseEnd = basePts[basePts.length - 1], sentEnd = sentPts[sentPts.length - 1];
+    const dot = (at, colour, r) => mem.append(svg("circle", { cx: at[0], cy: at[1], r, fill: colour, stroke: surface, "stroke-width": 2 }));
+    // A label sits above its point, to the left when there is room there.
+    const label = (at, text, dy) => {
+      const left = at[0] - L > 190;
+      mem.append(svg("text", { x: at[0] + (left ? -9 : 9), y: at[1] + dy, class: "strong", "text-anchor": left ? "end" : "start" }, text));
+    };
+    const close = Math.abs(baseEnd[1] - sentEnd[1]) < 18;
+    if (fullAt >= 0) {
+      const at = many ? [x(points[fullAt].seen), y(points[fullAt].kept)] : baseEnd;
+      dot(at, critical, 5.5);
+      mem.append(svg("text", { x: at[0] + 10, y: at[1] + 16, class: "strong" },
+        "✕ " + (many ? points[fullAt].full.join(", ") + ": context full" : "Context full: stops here")));
+    }
+    if (many || fullAt < 0) {
+      dot(baseEnd, c2, 4.5);
+      label(baseEnd, "Keeps everything: " + fmt(last.kept), close ? -20 : -9);
+    }
+    dot(sentEnd, c1, 4.5);
+    label(sentEnd, "Sentinel: " + fmt(last.cached), -9);
+  }
+  mem.setAttribute("aria-label", "Tokens held in the cache after " + fmt(last.seen) + " tokens read: keeping everything " +
+    fmt(last.kept) + ", Sentinel " + fmt(last.cached) + ".");
+
+  // Chart 2: probe time on the same horizontal scale. With only Sentinel
+  // measured, one thin bar per probe; with both sides measured, a dot each.
+  const withBase = state.measured.includes("base");
+  const probe = $("chart-probe"), PH = withBase ? 104 : 72, PT = 8, PB = 20, barH = PH - PT - PB;
+  probe.setAttribute("height", PH);
+  probe.textContent = "";
+  const longest = Math.max(0, ...probes.map((p) => Math.max(p.seconds, p.base && p.base.seconds || 0)));
+  const sStep = niceStep(Math.max(10, longest), 2), sMax = Math.ceil(Math.max(10, longest) / sStep) * sStep;
+  const py = (seconds) => PT + barH * (1 - seconds / sMax);
+  for (let tick = 0; tick <= sMax; tick += sStep) {
+    probe.append(svg("line", { x1: L, x2: L + plotW, y1: py(tick), y2: py(tick), stroke: grid, "stroke-width": 1 }));
+    probe.append(svg("text", { x: L - 6, y: py(tick) + 4, "text-anchor": "end" }, tick + " s"));
+  }
+  const xStep = niceStep(xMax, 5);
+  for (let tick = 0; tick <= xMax * 0.8; tick += xStep)
+    probe.append(svg("text", { x: x(tick), y: PH - 5, "text-anchor": tick ? "middle" : "start" }, short(tick)));
+  probe.append(svg("text", { x: L + plotW, y: PH - 5, "text-anchor": "end" }, short(xMax) + " tokens read"));
+  if (withBase) {
+    const mark = (cx, seconds, colour) => probe.append(svg("circle", { cx, cy: py(seconds), r: 3.5, fill: colour, stroke: surface, "stroke-width": 1.5 }));
+    for (const p of probes) if (p.base && p.base.seconds != null) mark(x(p.seen), p.base.seconds, c2);
+    for (const p of probes) mark(x(p.seen), p.seconds, c1);
+    // Where the full context had no room left, it gave no answer.
+    const none = probes.filter((p) => p.base && p.base.full);
+    for (const p of none) probe.append(svg("text", { x: x(p.seen), y: PT + 9, "text-anchor": "middle", fill: critical, style: "fill:" + critical }, "✕"));
+    if (none.length) probe.append(svg("text", { x: x(none[0].seen) - 9, y: PT + 9, "text-anchor": "end", class: "strong" }, "context full: no answer"));
+  } else {
+    const half = many ? 1.5 : 2.5;
+    for (const p of probes) {
+      const h = Math.max(2, py(0) - py(p.seconds)), r = Math.min(half, 2);
+      probe.append(svg("path", { fill: c1, d: `M${x(p.seen) - half} ${py(0)} v${-(h - r)} q0 ${-r} ${r} ${-r} h${2 * half - 2 * r} q${r} 0 ${r} ${r} v${h - r} Z` }));
+    }
+  }
+  probe.setAttribute("aria-label", probes.length + " probes so far" +
+    (probes.length ? ", latest " + probes[probes.length - 1].seconds.toFixed(1) + " seconds." : "."));
+  geometry = { L, plotW, xMax, x, perToken, H, PH, many };
+}
+
+// Hover: a crosshair and one tooltip for both charts.
+function hover(event) {
+  const tip = $("tip"), box = $("charts").getBoundingClientRect();
+  for (const id of ["chart-mem", "chart-probe"]) $(id).querySelector(".cross")?.remove();
+  if (!geometry || !points.length || event.type === "mouseleave") { tip.hidden = true; return; }
+  const g = geometry, chart = $("chart-mem").getBoundingClientRect();
+  const tokens = (event.clientX - chart.left - g.L) / g.plotW * g.xMax;
+  if (tokens < 0 || tokens > g.xMax * 1.02) { tip.hidden = true; return; }
+  const p = points.reduce((best, q) => Math.abs(q.seen - tokens) < Math.abs(best.seen - tokens) ? q : best);
+  $("chart-mem").append(svg("line", { class: "cross", x1: g.x(p.seen), x2: g.x(p.seen), y1: 4, y2: g.H - 4, stroke: "currentColor", "stroke-width": 1, opacity: .35 }));
+  $("chart-probe").append(svg("line", { class: "cross", x1: g.x(p.seen), x2: g.x(p.seen), y1: 2, y2: $("chart-probe").getAttribute("height") - 20, stroke: "currentColor", "stroke-width": 1, opacity: .35 }));
+  const near = probes.reduce((best, q) => !best || Math.abs(q.seen - p.seen) < Math.abs(best.seen - p.seen) ? q : best, null);
+  tip.textContent = "";
+  const row = (key, text) => { const line = el("div"); if (key) line.append(el("i", "key " + key)); line.append(text); tip.append(line); };
+  tip.append(el("b", "", "After " + fmt(p.seen) + " tokens read"));
+  row("k2", "Keeps everything: " + fmt(p.kept) + " tokens" + (g.perToken ? ", " + size(p.kept * g.perToken) : "") +
+    (p.full.length ? (g.many ? " (" + p.full.join(", ") + " full)" : " (context full)") : ""));
+  row("k1", "Sentinel: " + fmt(p.cached) + " tokens" + (g.perToken ? ", " + size(p.cached * g.perToken) : ""));
+  if (near && Math.abs(near.seen - p.seen) < g.xMax * 0.02)
+  {
+    const word = (outcome) => outcome === "alert" ? "ALERT" : outcome === "unparsed" ? "not understood" : "OK";
+    tip.append(el("div", "", "Probe of Agent " + near.agent + ":"));
+    if (near.base) row("k2", near.base.full ? "Keeps everything: context full, no answer" : "Keeps everything: " + one(near.base.seconds) + ", " + word(near.base.outcome));
+    row(near.base ? "k1" : "", "Sentinel: " + one(near.seconds) + ", " + word(near.outcome));
+  }
+  tip.hidden = false;
+  const left = event.clientX - box.left + 14;
+  tip.style.left = Math.max(0, Math.min(left, box.width - tip.offsetWidth - 4)) + "px";
+  tip.style.top = Math.max(0, event.clientY - box.top - tip.offsetHeight - 10) + "px";
+}
+
+async function poll() {
+  if (busy) return;
+  busy = true;
+  try {
+    const query = run === null ? "" : "?run=" + run + "&since=" + since;
+    const next = await (await fetch("/api/state" + query)).json();
+    if (next.run !== run) {
+      $("log").textContent = ""; order = []; flaggedBefore = new Set(); $("msg").textContent = "";
+      points = []; probes = []; chartSignature = ""; tableSignature = ""; configSignature = ""; $("tip").hidden = true;
+    }
+    state = next; run = next.run; since = next.next_seq;
+    addItems(next.items);
+    renderBoard();
+    renderControls();
+    renderPerf();
+  } catch (error) {
+    $("state").textContent = "server not reachable";
+    $("state").className = "chip state error";
+  } finally { busy = false; }
+}
+
+$("go").onclick = () => post("/api/control", { action: state.status === "running" ? "pause" : "start" });
+$("reset").onclick = () => post("/api/control", { action: "reset" });
+$("speed").onclick = (event) => {
+  if (event.target.dataset.pace) post("/api/control", { action: "pace", value: Number(event.target.dataset.pace) });
+};
+$("key").onchange = () => state && renderBoard();
+$("show").onchange = () => post("/api/control", { action: "show", value: $("show").value });
+for (const type of ["mousemove", "mouseleave"]) $("charts").addEventListener(type, hover);
+new ResizeObserver(() => state && renderPerf()).observe($("charts"));
+$("view").onclick = (event) => {
+  const view = event.target.dataset.view;
+  if (!view) return;
+  $("main").dataset.view = view;
+  for (const button of $("view").children) button.classList.toggle("on", button === event.target);
+  if (state) renderPerf();
+};
+$("rows").onclick = (event) => {
+  const agent = event.target.dataset.agent;
+  if (agent) post("/api/ack", { agent });
+};
+$("say").onsubmit = async (event) => {
+  event.preventDefault();
+  if (await post("/api/inject", { agent: $("say-agent").value, text: $("say-text").value })) $("say-text").value = "";
+};
+for (const text of PRESETS) {
+  const button = el("button", "", text.split("\n").slice(-1)[0].slice(0, 44));
+  button.type = "button";
+  button.title = text;
+  button.onclick = () => post("/api/inject", { agent: $("say-agent").value, text });
+  $("presets").append(button);
+}
+function showTheme() {
+  $("theme").textContent = document.documentElement.dataset.theme === "dark" ? "Light" : "Dark";
+}
+$("theme").onclick = () => {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  localStorage.setItem("sentinel-theme", next);
+  showTheme();
+  chartSignature = "";
+  if (state) renderPerf();
+};
+showTheme();
+poll();
+setInterval(poll, 400);
+</script>
+</body>
+</html>

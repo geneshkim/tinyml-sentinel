@@ -1,0 +1,5 @@
+.code/
+recordings/
+__pycache__/
+video/*.mp4
+notes_to_phone.py
