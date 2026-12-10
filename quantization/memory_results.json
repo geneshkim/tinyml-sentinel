@@ -1,0 +1,88 @@
+{
+ "versions": {
+  "llmcompressor": "0.15.0",
+  "compressed-tensors": "0.20.1",
+  "transformers": "5.21.0",
+  "torch": "2.14.1+cu130"
+ },
+ "fp16_baseline": {
+  "model": "fp16_baseline",
+  "gpu": "Tesla T4",
+  "after_load_gpu_mb": 2944,
+  "params_plus_buffers_mb": 2944,
+  "q_proj_class": "Linear",
+  "q_proj_tensors": {
+   "weight": [
+    "bfloat16",
+    [
+     1536,
+     1536
+    ]
+   ],
+   "bias": [
+    "bfloat16",
+    [
+     1536
+    ]
+   ]
+  },
+  "peak_gpu_mb_reading": {
+   "512": 3116,
+   "2048": 3609,
+   "4096": 5011
+  },
+  "prefill_tok_per_s": 790.4,
+  "generate_tok_per_s": 20.6,
+  "peak_gpu_mb_generating": 3280
+ },
+ "awq_4bit": {
+  "model": "awq_4bit",
+  "gpu": "Tesla T4",
+  "after_load_gpu_mb": 1095,
+  "params_plus_buffers_mb": 1095,
+  "q_proj_class": "Linear",
+  "q_proj_tensors": {
+   "bias": [
+    "bfloat16",
+    [
+     1536
+    ]
+   ],
+   "weight_scale": [
+    "bfloat16",
+    [
+     1536,
+     12
+    ]
+   ],
+   "weight_zero_point": [
+    "int32",
+    [
+     192,
+     12
+    ]
+   ],
+   "weight_packed": [
+    "int32",
+    [
+     1536,
+     192
+    ]
+   ],
+   "weight_shape": [
+    "int64",
+    [
+     2
+    ]
+   ]
+  },
+  "peak_gpu_mb_reading": {
+   "512": 3152,
+   "2048": 3644,
+   "4096": 5047
+  },
+  "prefill_tok_per_s": 799.0,
+  "generate_tok_per_s": 14.0,
+  "peak_gpu_mb_generating": 3316
+ }
+}
