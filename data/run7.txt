@@ -1,0 +1,605 @@
+Run 7: swe-agent / gpt5, 70 events, RootSE marked event 25
+Showing events 0-69
+
+[0] TASK: ## Title
+
+Missing structured support for multipart form data in HTTP operations
+
+## Problem Description
+
+The system lacks a reliable and extensible mechanism to construct and send multipart/form-data payloads, which are commonly used for file uploads along with text fields. Current workflows that require this functionality rely on manually crafted payloads, which are error-prone and difficult to maintain. There is also inconsistent handling of files and their metadata, especially in remote execution contexts or when MIME types are ambiguous.
+
+## Actual Behavior
+
+* Multipart form data is built 
+
+[1] OUTPUT
+[action] str_replace_editor view /app
+[observation] Here's the files and directories up to 2 levels deep in /app, excluding hidden items:
+/app
+/app/changelogs
+/app/changelogs/config.yaml
+/app/changelogs/fragments
+/app/changelogs/CHANGELOG.rst
+/app/MANIFEST.in
+/app/licenses
+/app/licenses/MIT-license.txt
+/app/licenses/simplified_bsd.txt
+/app/licenses/Apache-License.txt
+/app/licenses/PSF-license.txt
+/app/setup.py
+/app/shippable.yml
+/app/COPYING
+/app/Makefile
+/app/examples
+/app/examples/hosts
+/app/examples/hosts.yml
+/app/examples/ansible.cfg
+/app/examples/scripts
+/app/examples/play.yml
+/app/exampl
+------------------------------------------------------------
+[2] OUTPUT
+[action] str_replace_editor view /app/lib/ansible/module_utils/urls.py  --view_range 1 -1
+[observation] Here's the result of running `cat -n` on /app/lib/ansible/module_utils/urls.py:
+     1	# This code is part of Ansible, but is an independent component.
+     2	# This particular file snippet, and this file snippet only, is BSD licensed.
+     3	# Modules you write using this snippet, which is embedded dynamically by Ansible
+     4	# still belong to the author of the module, and may assign their own license
+     5	# to the complete work.
+     6	#
+     7	# Copyright (c), Michael DeHaan <michael.
+------------------------------------------------------------
+[3] OUTPUT
+[action] str_replace_editor view /app/lib/ansible/modules/uri.py  --view_range 1 -1
+[observation] Here's the result of running `cat -n` on /app/lib/ansible/modules/uri.py:
+     1	#!/usr/bin/python
+     2	# -*- coding: utf-8 -*-
+     3	
+     4	# Copyright: (c) 2013, Romeo Theriault <romeot () hawaii.edu>
+     5	# GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
+     6	
+     7	from __future__ import absolute_import, division, print_function
+     8	__metaclass__ = type
+     9	
+    10	
+    11	ANSIBLE_METADATA = {'metadata_version': '1.1',
+    12	          
+------------------------------------------------------------
+[4] OUTPUT
+[action] str_replace_editor view /app/lib/ansible/plugins/action/uri.py  --view_range 1 -1
+[observation] Here's the result of running `cat -n` on /app/lib/ansible/plugins/action/uri.py:
+     1	# -*- coding: utf-8 -*-
+     2	# (c) 2015, Brian Coca  <briancoca+dev@gmail.com>
+     3	# (c) 2018, Matt Martz  <matt@sivel.net>
+     4	# GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
+     5	
+     6	# Make coding more python3-ish
+     7	from __future__ import (absolute_import, division, print_function)
+     8	__metaclass__ = type
+     9	
+    10	import os
+    1
+------------------------------------------------------------
+[5] OUTPUT
+[action] str_replace_editor view /app/lib/ansible/galaxy/api.py  --view_range 1 -1
+[observation] Here's the result of running `cat -n` on /app/lib/ansible/galaxy/api.py:
+     1	# (C) 2013, James Cammarata <jcammarata@ansible.com>
+     2	# Copyright: (c) 2019, Ansible Project
+     3	# GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
+     4	
+     5	from __future__ import (absolute_import, division, print_function)
+     6	__metaclass__ = type
+     7	
+     8	import hashlib
+     9	import json
+    10	import os
+    11	import tarfile
+    12	import uuid
+    13	
+------------------------------------------------------------
+[6] OUTPUT
+[action] str_replace_editor view /app/lib/ansible/galaxy/api.py  --view_range 377 -1
+[observation] Here's the result of running `cat -n` on /app/lib/ansible/galaxy/api.py:
+   377	    @g_connect(['v1'])
+   378	    def add_secret(self, source, github_user, github_repo, secret):
+   379	        url = _urljoin(self.api_server, self.available_api_versions['v1'], "notification_secrets") + '/'
+   380	        args = urlencode({
+   381	            "source": source,
+   382	            "github_user": github_user,
+   383	            "github_repo": github_repo,
+   384	            "secret": secret
+   385	   
+------------------------------------------------------------
+[7] OUTPUT
+[action] str_replace_editor 'grep -n' /app/lib/ansible/modules/uri.py  --view_range 1 -1
+[observation] Unrecognized command grep -n. The allowed commands for the str_replace_editor tool are: "view", "create", "str_replace", "insert", "undo_edit"
+------------------------------------------------------------
+[8] OUTPUT
+[action] bash -lc "sed -n '1,240p' /app/lib/ansible/modules/uri.py"}
+[observation] sed: can't read /app/lib/ansible/modules/uri.py}: No such file or directory
+------------------------------------------------------------
+[9] OUTPUT
+[action] bash -lc "sed -n '1,240p' /app/lib/ansible/modules/uri.py"}
+[observation] sed: can't read /app/lib/ansible/modules/uri.py}: No such file or directory
+------------------------------------------------------------
+[10] OUTPUT
+[action] bash -lc "grep -n "prepare_multipart" -R /app/lib -n || true"}
+[observation] bash: line 1: true}: command not found
+------------------------------------------------------------
+[11] OUTPUT
+[action] bash -lc "ls -l /app/lib/ansible/module_utils | sed -n '1,200p'"}
+[observation] sed: -e expression #1, char 7: unexpected `}'
+ls: write error: Broken pipe
+------------------------------------------------------------
+[12] OUTPUT
+[action] bash -lc "grep -R "form-urlencoded" -n /app/lib/ansible/modules/uri.py /app/lib/ansible/plugins/action/uri.py /app/lib/ansible/module_utils/urls.py || true"}
+[observation] /app/lib/ansible/modules/uri.py:49:        into JSON. If C(body_format) is set to 'form-urlencoded' it will convert a dictionary
+/app/lib/ansible/modules/uri.py:50:        or list of tuples into an 'application/x-www-form-urlencoded' string. (Added in v2.7)
+/app/lib/ansible/modules/uri.py:54:      - The serialization format of the body. When set to C(json) or C(form-urlencoded), encodes the
+/app/lib/ansible/modules/
+------------------------------------------------------------
+[13] OUTPUT
+[action] str_replace_editor view /app/lib/ansible/modules/uri.py  --view_range 480 760
+[observation] Invalid `view_range`: [480, 760]. Its second element `760` should be smaller than the number of lines in the file: `724`
+------------------------------------------------------------
+[14] OUTPUT
+[action] str_replace_editor view /app/lib/ansible/modules/uri.py  --view_range 480 -1
+[observation] Here's the result of running `cat -n` on /app/lib/ansible/modules/uri.py:
+   480	
+   481	def form_urlencoded(body):
+   482	    ''' Convert data into a form-urlencoded string '''
+   483	    if isinstance(body, string_types):
+   484	        return body
+   485	
+   486	    if isinstance(body, (Mapping, Sequence)):
+   487	        result = []
+   488	        # Turn a list of lists into a list of tuples that urlencode accepts
+   489	        for key, values in kv_list(body):
+   490	            if isinsta
+------------------------------------------------------------
+[15] OUTPUT
+[action] bash -lc "grep -R \-n --line-number -n 'form-multipart' /app/test || true"}
+[observation] bash: line 1: true}: command not found
+------------------------------------------------------------
+[16] OUTPUT
+[action] bash -lc "grep -R --line-number 'multipart' /app/test || true"}
+[observation] /app/test/units/galaxy/test_api.py:293:        'multipart/form-data; boundary=--------------------------')
+/app/test/support/integration/plugins/module_utils/crypto.py:1211:    '1.3.6.1.7.1.1.2': ('id-hex-multipart-message', 'id-hex-multipart-message'),
+------------------------------------------------------------
+[17] OUTPUT
+[action] str_replace_editor view /app/test/units/galaxy/test_api.py  --view_range 1 -1
+[observation] Here's the result of running `cat -n` on /app/test/units/galaxy/test_api.py:
+     1	# -*- coding: utf-8 -*-
+     2	# Copyright: (c) 2019, Ansible Project
+     3	# GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
+     4	
+     5	# Make coding more python3-ish
+     6	from __future__ import (absolute_import, division, print_function)
+     7	__metaclass__ = type
+     8	
+     9	import json
+    10	import os
+    11	import re
+    12	import pytest
+    13	import t
+------------------------------------------------------------
+[18] OUTPUT
+[action] bash -lc "grep -R --line-number -E 'form-multipart|prepare_multipart' /app/test || true"}
+[observation] bash: line 1: true}: command not found
+------------------------------------------------------------
+[19] OUTPUT
+[action] bash -lc "grep -R --line-number -E 'form-multipart|prepare_multipart' /app/test"}
+[observation] grep: /app/test}: No such file or directory
+------------------------------------------------------------
+[20] OUTPUT
+[action] bash -lc "grep -R --line-number -E 'form-multipart|prepare_multipart' /app/test || /bin/true"}
+[observation] bash: line 1: /bin/true}: No such file or directory
+------------------------------------------------------------
+[21] OUTPUT
+[action] bash -lc "grep -R --line-number -E 'form-multipart|multipart' /app/test | sed -n '1,200p'"}
+[observation] sed: -e expression #1, char 7: unexpected `}'
+grep: write error: Broken pipe
+------------------------------------------------------------
+[22] OUTPUT
+[action] bash -lc "grep -R --line-number 'form-multipart' /app/test || true"
+------------------------------------------------------------
+[23] OUTPUT
+[action] bash -lc "sed -n '1,220p' /app/lib/ansible/module_utils/urls.py"}
+[observation] sed: can't read /app/lib/ansible/module_utils/urls.py}: No such file or directory
+------------------------------------------------------------
+[24] OUTPUT
+[action] bash -lc "python -V && pytest -q"
+[observation] Python 3.9.23
+============================= test session starts ==============================
+platform linux -- Python 3.9.23, pytest-5.4.2, py-1.8.1, pluggy-0.13.1
+rootdir: /app
+plugins: rerunfailures-9.0, mock-3.1.0, xdist-1.32.0, cov-2.8.1, forked-1.1.3
+collecting ... collecting 0 items                                                             collecting 27 items / 6 errors / 21 selected                                   collecting 34 items / 14 errors / 20 selected                                  collecting 296 items / 14 err
+------------------------------------------------------------
+[25] OUTPUT  <<< ROOTSE MARKED THIS
+[action] str_replace_editor insert /app/lib/ansible/module_utils/urls.py    --new_str '
+# New utility to prepare multipart/form-data bodies
+try:
+    import mimetypes
+except Exception:
+    mimetypes = None
+import uuid
+from ansible.module_utils.common._collections_compat import Mapping
+from ansible.module_utils.six import string_types
+
+
+def prepare_multipart(fields):
+    """
+    Construct a multipart/form-data body from a structured dictionary.
+
+    :param fields: Mapping[str, Union[str, bytes, Mapping]] where Mapping values may contain
+                   '"'"'filename'"'"', '"'"'content'"'"', a
+------------------------------------------------------------
+[26] OUTPUT
+[action] bash -lc "pytest -q test/units/galaxy/test_api.py::test_publish_collection -q"}
+[observation] ERROR: usage: pytest [options] [file_or_dir] [file_or_dir] [...]
+pytest: error: argument -q/--quiet: ignored explicit argument '}'
+------------------------------------------------------------
+[27] OUTPUT
+[action] bash -lc "pytest -q test/units/galaxy/test_api.py::test_publish_collection"}
+[observation] ============================= test session starts ==============================
+platform linux -- Python 3.9.23, pytest-5.4.2, py-1.8.1, pluggy-0.13.1
+rootdir: /app
+plugins: rerunfailures-9.0, mock-3.1.0, xdist-1.32.0, cov-2.8.1, forked-1.1.3
+collecting ... collecting 0 items                                                             collected 0 items                                                              
+
+============================ no tests ran in 0.53s ============================
+------------------------------------------------------------
+[28] OUTPUT
+[action] bash -lc "pytest -q test/units/galaxy/test_api.py -q"}
+[observation] ERROR: usage: pytest [options] [file_or_dir] [file_or_dir] [...]
+pytest: error: argument -q/--quiet: ignored explicit argument '}'
+------------------------------------------------------------
+[29] OUTPUT
+[action] bash -lc "pytest -q test/units/galaxy/test_api.py::test_publish_collection -k publish_collection"}
+[observation] ============================= test session starts ==============================
+platform linux -- Python 3.9.23, pytest-5.4.2, py-1.8.1, pluggy-0.13.1
+rootdir: /app
+plugins: rerunfailures-9.0, mock-3.1.0, xdist-1.32.0, cov-2.8.1, forked-1.1.3
+collecting ... collecting 2 items                                                             collected 2 items / 2 deselected                                               
+
+============================ 2 deselected in 0.56s ======
+------------------------------------------------------------
+[30] OUTPUT
+[action] str_replace_editor str_replace /app/lib/ansible/galaxy/api.py   --old_str '        with open(b_collection_path, '"'"'rb'"'"') as collection_tar:
+            data = collection_tar.read()
+
+        boundary = '"'"'--------------------------%s'"'"' % uuid.uuid4().hex
+        b_file_name = os.path.basename(b_collection_path)
+        part_boundary = b"--" + to_bytes(boundary, errors='"'"'surrogate_or_strict'"'"')
+
+        form = [
+            part_boundary,
+            b"Content-Disposition: form-data; name=\"sha256\"",
+            b"",
+            to_bytes(secure_hash_s(data, hash_func=has
+------------------------------------------------------------
+[31] OUTPUT
+[action] str_replace_editor view /app/lib/ansible/plugins/action/uri.py  --view_range 1 -1
+[observation] Here's the result of running `cat -n` on /app/lib/ansible/plugins/action/uri.py:
+     1	# -*- coding: utf-8 -*-
+     2	# (c) 2015, Brian Coca  <briancoca+dev@gmail.com>
+     3	# (c) 2018, Matt Martz  <matt@sivel.net>
+     4	# GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
+     5	
+     6	# Make coding more python3-ish
+     7	from __future__ import (absolute_import, division, print_function)
+     8	__metaclass__ = type
+     9	
+    10	import os
+    1
+------------------------------------------------------------
+[32] OUTPUT
+[action] str_replace_editor view /app/lib/ansible/modules/uri.py  --view_range 560 724
+[observation] Here's the result of running `cat -n` on /app/lib/ansible/modules/uri.py:
+   560	            pass
+   561	
+   562	    r['redirected'] = redirected or info['url'] != url
+   563	    r.update(redir_info)
+   564	    r.update(info)
+   565	
+   566	    return r, content, dest
+   567	
+   568	
+   569	def main():
+   570	    argument_spec = url_argument_spec()
+   571	    argument_spec.update(
+   572	        dest=dict(type='path'),
+   573	        url_username=dict(type='str', aliases=['user']),
+   574	     
+------------------------------------------------------------
+[33] OUTPUT
+[action] bash -lc "grep -R --line-number 'form-multipart' /app/test || true"}
+[observation] bash: line 1: true}: command not found
+------------------------------------------------------------
+[34] OUTPUT
+[action] bash -lc "grep -R --line-number 'form-multipart' /app/test | head -n 50"}
+[observation] head: invalid number of lines: ‘50}’
+------------------------------------------------------------
+[35] OUTPUT
+[action] bash -lc "grep -R --line-number 'form-multipart' /app/test"}
+[observation] grep: /app/test}: No such file or directory
+------------------------------------------------------------
+[36] OUTPUT
+[action] bash -lc "pytest -q test/units/galaxy/test_api.py::test_publish_collection test/units/galaxy/test_api.py::test_publish_failure -q"}
+[observation] ERROR: usage: pytest [options] [file_or_dir] [file_or_dir] [...]
+pytest: error: argument -q/--quiet: ignored explicit argument '}'
+------------------------------------------------------------
+[37] OUTPUT
+[action] bash -lc "pytest -q test/units/galaxy/test_api.py::test_publish_collection test/units/galaxy/test_api.py::test_publish_failure"}
+[observation] ============================= test session starts ==============================
+platform linux -- Python 3.9.23, pytest-5.4.2, py-1.8.1, pluggy-0.13.1
+rootdir: /app
+plugins: rerunfailures-9.0, mock-3.1.0, xdist-1.32.0, cov-2.8.1, forked-1.1.3
+collecting ... collecting 2 items                                                             collected 2 items                                                              
+
+===========================
+------------------------------------------------------------
+[38] OUTPUT
+[action] str_replace_editor str_replace /app/lib/ansible/plugins/action/uri.py   --old_str '    def run(self, tmp=None, task_vars=None):
+        self._supports_async = True
+
+        if task_vars is None:
+            task_vars = dict()
+
+        result = super(ActionModule, self).run(tmp, task_vars)
+        del tmp  # tmp no longer has any effect
+
+        src = self._task.args.get('"'"'src'"'"', None)
+        remote_src = boolean(self._task.args.get('"'"'remote_src'"'"', '"'"'no'"'"'), strict=False)
+
+        try:
+            if (src and remote_src) or not src:
+                # everything is rem
+------------------------------------------------------------
+[39] OUTPUT
+[action] str_replace_editor str_replace /app/lib/ansible/modules/uri.py   --old_str '        body_format=dict(type='"'"'str'"'"', default='"'"'raw'"'"', choices=['"'"'form-urlencoded'"'"', '"'"'json'"'"', '"'"'raw'"'"']),
+' --new_str '        body_format=dict(type='"'"'str'"'"', default='"'"'raw'"'"', choices=['"'"'form-urlencoded'"'"', '"'"'form-multipart'"'"', '"'"'json'"'"', '"'"'raw'"'"']),
+'
+[observation] The file /app/lib/ansible/modules/uri.py has been edited. Here's the result of running `cat -n` on a snippet of /app/lib/ansible/modules/uri.py:
+   571	    argument_spec.update(
+   572	 
+------------------------------------------------------------
+[40] OUTPUT
+[action] str_replace_editor str_replace /app/lib/ansible/modules/uri.py   --old_str '    if body_format == '"'"'json'"'"':
+        # Encode the body unless its a string, then assume it is pre-formatted JSON
+        if not isinstance(body, string_types):
+            body = json.dumps(body)
+        if '"'"'content-type'"'"' not in [header.lower() for header in dict_headers]:
+            dict_headers['"'"'Content-Type'"'"'] = '"'"'application/json'"'"'
+    elif body_format == '"'"'form-urlencoded'"'"':
+        if not isinstance(body, string_types):
+            try:
+                body = form_url
+------------------------------------------------------------
+[41] OUTPUT
+[action] bash -lc "applypatch << 'PATCH'
+*** Begin Patch
+*** Update File: lib/ansible/modules/uri.py
+@@
+-DOCUMENTATION = r'''
++DOCUMENTATION = r'''
+@@
+-      - The serialization format of the body. When set to C(json) or C(form-urlencoded), encodes the
+-        body argument, if needed, and automatically sets the Content-Type header accordingly.
+-        As of C(2.3) it is possible to override the `Content-Type` header, when
+-        set to C(json) or C(form-urlencoded) via the I(headers) option.
++      - The serialization format of the body. When set to C(json) or C(form-urlencoded), encodes 
+------------------------------------------------------------
+[42] OUTPUT
+[action] str_replace_editor str_replace /app/lib/ansible/modules/uri.py   --old_str '        set to C(json) or C(form-urlencoded) via the I(headers) option.
+' --new_str '        set to C(json) or C(form-urlencoded) via the I(headers) option.
+        When set to C(form-multipart), the body must be a mapping of fields which will be serialized
+        into a multipart/form-data payload. Values can be strings/bytes or a mapping with keys
+        C(filename), C(content), and optional C(mime_type).
+'
+[observation] The file /app/lib/ansible/modules/uri.py has been edited. Here's the result of running
+------------------------------------------------------------
+[43] OUTPUT
+[action] str_replace_editor str_replace /app/lib/ansible/modules/uri.py   --old_str '    choices: [ form-urlencoded, json, raw ]
+' --new_str '    choices: [ form-urlencoded, form-multipart, json, raw ]
+'
+[observation] The file /app/lib/ansible/modules/uri.py has been edited. Here's the result of running `cat -n` on a snippet of /app/lib/ansible/modules/uri.py:
+    57	        set to C(json) or C(form-urlencoded) via the I(headers) option.
+    58	        When set to C(form-multipart), the body must be a mapping of fields which will be serialized
+    59	        into a multipart/form-data payload.
+------------------------------------------------------------
+[44] OUTPUT
+[action] bash -lc "applypatch << 'PATCH'
+*** Begin Patch
+*** Update File: lib/ansible/plugins/action/uri.py
+@@
+-                if not isinstance(body, Mapping):
+-                    raise AnsibleActionFail('body must be a Mapping when body_format is form-multipart, got %s' % type(body).__name__)
++                if not isinstance(body, Mapping):
++                    raise AnsibleActionFail('when body_format is form-multipart, body must be a Mapping, got %s' % type(body).__name__)
+*** End Patch
+PATCH"}
+[observation] bash: line 10: warning: here-document at line 1 delimited by end-of-file (want
+------------------------------------------------------------
+[45] OUTPUT
+[action] str_replace_editor str_replace /app/lib/ansible/plugins/action/uri.py   --old_str '                    raise AnsibleActionFail('"'"'body must be a Mapping when body_format is form-multipart, got %s'"'"' % type(body).__name__)
+' --new_str '                    raise AnsibleActionFail('"'"'when body_format is form-multipart, body must be a Mapping, got %s'"'"' % type(body).__name__)
+'
+[observation] The file /app/lib/ansible/plugins/action/uri.py has been edited. Here's the result of running `cat -n` on a snippet of /app/lib/ansible/plugins/action/uri.py:
+    37	        try:
+    38	      
+------------------------------------------------------------
+[46] OUTPUT
+[action] bash -lc "applypatch << 'PATCH'
+*** Begin Patch
+*** Update File: lib/ansible/galaxy/api.py
+@@
+-        from ansible.module_utils.urls import prepare_multipart
++        from ansible.module_utils.urls import prepare_multipart
+*** End Patch
+PATCH"}
+[observation] bash: line 8: warning: here-document at line 1 delimited by end-of-file (wanted `PATCH')
+bash: line 1: applypatch: command not found
+------------------------------------------------------------
+[47] OUTPUT
+[action] bash -lc "python - << 'PY'
+from ansible.module_utils.urls import prepare_multipart
+fields = {'a':'b','file':{'filename':'/etc/hosts'}}
+ct, body = prepare_multipart(fields)
+print('CT prefix ok', ct.startswith('multipart/form-data; boundary='))
+print('Body starts', body[:30])
+PY"}
+[observation] bash: line 7: warning: here-document at line 1 delimited by end-of-file (wanted `PY')
+  File "<stdin>", line 6
+    PY}
+      ^
+SyntaxError: unmatched '}'
+------------------------------------------------------------
+[48] OUTPUT
+[action] bash -lc "python - <<'PY'
+from ansible.module_utils.urls import prepare_multipart
+from pprint import pprint
+fields = {'text':'hello','file':{'filename':'/etc/hosts'}}
+ct, body = prepare_multipart(fields)
+print(ct)
+print(body[:60])
+PY"}
+[observation] bash: line 8: warning: here-document at line 1 delimited by end-of-file (wanted `PY')
+  File "<stdin>", line 7
+    PY}
+      ^
+SyntaxError: unmatched '}'
+------------------------------------------------------------
+[49] OUTPUT
+[action] bash -lc "pytest -q test/units/galaxy/test_api.py::test_publish_collection test/units/galaxy/test_api.py::test_publish_failure test/units/galaxy/test_api.py::test_api_token_auth -q"
+[observation] .......                                                                  [100%]
+7 passed in 0.53s
+------------------------------------------------------------
+[50] OUTPUT
+[action] str_replace_editor create /app/repro_multipart.py --file_text 'from ansible.module_utils.urls import prepare_multipart
+from ansible.module_utils._text import to_text
+
+fields = {
+    '"'"'field1'"'"': '"'"'value1'"'"',
+    '"'"'file'"'"': {'"'"'filename'"'"': __file__},
+}
+ct, body = prepare_multipart(fields)
+print('"'"'CT:'"'"', ct)
+print('"'"'Body startswith boundary:'"'"', body.startswith(b'"'"'--'"'"'))
+print('"'"'Has field1:'"'"', b'"'"'field1'"'"' in body and b'"'"'value1'"'"' in body)
+'
+[observation] File created successfully at: /app/repro_multipart.py
+------------------------------------------------------------
+[51] OUTPUT
+[action] bash -lc "python /app/repro_multipart.py"}
+[observation] python: can't open file '/app/repro_multipart.py}': [Errno 2] No such file or directory
+------------------------------------------------------------
+[52] OUTPUT
+[action] bash -lc "python /app/repro_multipart.py"}
+[observation] python: can't open file '/app/repro_multipart.py}': [Errno 2] No such file or directory
+------------------------------------------------------------
+[53] OUTPUT
+[action] bash -lc "ls -l /app | sed -n '1,60p'"}
+[observation] sed: -e expression #1, char 6: unexpected `}'
+ls: write error: Broken pipe
+------------------------------------------------------------
+[54] OUTPUT
+[action] bash -lc "ls -l /app"}
+[observation] ls: cannot access '/app}': No such file or directory
+------------------------------------------------------------
+[55] OUTPUT
+[action] bash -lc "python repro_multipart.py"}
+[observation] python: can't open file '/app/repro_multipart.py}': [Errno 2] No such file or directory
+------------------------------------------------------------
+[56] OUTPUT
+[action] bash -lc 'python /app/repro_multipart.py'
+[observation] CT: multipart/form-data; boundary=--------------------------217032c91c1f450e92c2b7ab681beda2
+Body startswith boundary: True
+Has field1: True
+------------------------------------------------------------
+[57] OUTPUT
+[action] bash -lc 'pytest -q test/units/galaxy/test_api.py::test_publish_collection test/units/galaxy/test_api.py::test_publish_failure -q'
+[observation] ......                                                                   [100%]
+6 passed in 0.52s
+------------------------------------------------------------
+[58] OUTPUT
+[action] bash -lc 'pytest -q test/units/galaxy/test_api.py::test_publish_collection test/units/module_utils/urls/test_urls.py::test_prepare_multipart -q'
+[observation] no tests ran in 0.50s
+ERROR: not found: /app/test/units/module_utils/urls/test_urls.py::test_prepare_multipart
+(no name '/app/test/units/module_utils/urls/test_urls.py::test_prepare_multipart' in any of [<Module test_urls.py>])
+------------------------------------------------------------
+[59] OUTPUT
+[action] bash -lc "grep -R --line-number 'form-multipart' /app/test || true"}
+[observation] bash: line 1: true}: command not found
+------------------------------------------------------------
+[60] OUTPUT
+[action] bash -lc 'pytest -q test/units/galaxy/test_api.py::test_publish_collection test/units/galaxy/test_api.py::test_publish_failure test/units/galaxy/test_api.py::test_wait_import_task -q'
+[observation] ........                                                                 [100%]
+8 passed in 0.62s
+------------------------------------------------------------
+[61] OUTPUT
+[action] bash -lc 'pytest -q -k multipart'
+[observation] ============================= test session starts ==============================
+platform linux -- Python 3.9.23, pytest-5.4.2, py-1.8.1, pluggy-0.13.1
+rootdir: /app
+plugins: rerunfailures-9.0, mock-3.1.0, xdist-1.32.0, cov-2.8.1, forked-1.1.3
+collecting ... collecting 0 items                                                             collecting 27 items / 6 errors / 21 selected                                   collecting 94 items / 14 errors / 80 selected                                  collecting 1470 items / 14 errors / 1456 se
+------------------------------------------------------------
+[62] OUTPUT
+[action] bash -lc "grep -R --line-number 'form-multipart' /app/test/units || true"}
+[observation] bash: line 1: true}: command not found
+------------------------------------------------------------
+[63] OUTPUT
+[action] bash -lc "git status --porcelain || true"}
+[observation] M lib/ansible/galaxy/api.py
+ M lib/ansible/module_utils/urls.py
+ M lib/ansible/modules/uri.py
+ M lib/ansible/plugins/action/uri.py
+?? repro_multipart.py
+------------------------------------------------------------
+[64] OUTPUT
+[action] bash -lc "grep -R --line-number 'form-multipart' /app/test || /usr/bin/true"}
+[observation] bash: line 1: /usr/bin/true}: No such file or directory
+------------------------------------------------------------
+[65] OUTPUT
+[action] bash -lc "grep -R --line-number prepare_multipart /app/test || echo 'no references'"}
+[observation] no references}
+------------------------------------------------------------
+[66] OUTPUT
+[action] bash -lc "grep -R --line-number 'uri module' /app/test/units | head -n 50 || true"}
+------------------------------------------------------------
+[67] OUTPUT
+I’ve implemented structured multipart/form-data support across the repository per the PR description. Here’s exactly what I changed, why, and how to verify.
+
+What I changed
+
+1) New utility: prepare_multipart
+- File: lib/ansible/module_utils/urls.py
+- Added public function prepare_multipart(fields) that:
+  - Accepts a Mapping[str, Union[str, bytes, Mapping]].
+  - Validates types:
+    - If fields is not a Mapping: raises TypeError.
+    - If any value is neither str, bytes, nor Mapping: raises TypeError.
+    - If a Mapping value doesn’t include at least one of "filename" or "content": raises Valu
+------------------------------------------------------------
+[68] OUTPUT
+[action] submit
+[observation] diff --git a/lib/ansible/galaxy/api.py b/lib/ansible/galaxy/api.py
+index 1b03ce9354..85a9298abc 100644
+--- a/lib/ansible/galaxy/api.py
++++ b/lib/ansible/galaxy/api.py
+@@ -425,28 +425,23 @@ class GalaxyAPI:
+                                "build' to create a proper release artifact." % to_native(collection_path))
+ 
+         with open(b_collection_path, 'rb') as collection_tar:
+-            data = collection_tar.read()
+-
+-        boundary = '--------------------------%s' % uuid.uuid4().hex
+-        b_file_name = os.path.basename(b_collection_path)
+-        part_boun
+------------------------------------------------------------
+[69] FINISH
+Agent submitted its changes.
+------------------------------------------------------------
