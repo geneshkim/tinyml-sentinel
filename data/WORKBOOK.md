@@ -39,7 +39,7 @@ Folder flow: `raw/` (downloads, never edited) → `work/<source>/` (converted) �
 - [x] `python validate.py work/rootse` → OK. Median 58 events and about 16k tokens per run (max about 44k). The marked step is about 35–44% of the way into a run.
 - [x] Delete the old `work\rootse`, and rename `work\rootse_new` → `work\rootse`
 - [ ] Tell Gene the token numbers (stream lengths, 7.2)
-- [x] Hand-check all 18 RootSE dev runs (Dec 9): `python handcheck.py list`, `show N --all`, fill `handcheck/rootse_dev.csv`, then `python handcheck.py summary`. Result: 6 of 18 invisible; visible ones a median of +6 events after the mark. First pass by Claude, spot-checked on runs 1, 2, 4, 9, 12, 16.
+- [x] Hand-check all 18 RootSE dev runs (Dec 9): `python handcheck.py list`, `show N --all`, fill `handcheck/rootse_dev.csv`, then `python handcheck.py summary`. Result: 6 of 18 invisible; visible ones a median of +6 events after the mark. First pass by Claude; all 18 checked by hand by Moses (Dec 9), no picks changed.
 
 ### Step 3 — nebius → clean + calibration (Nov 26; length-matched Dec 1) ✅ done except the spot-check
 - [x] In Colab, export a 1,500-run sample of shard 0 (`raw\nebius_sample.jsonl`), plus all solved runs with 20–120 steps (`raw\nebius_long_solved.jsonl`)

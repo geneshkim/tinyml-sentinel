@@ -91,7 +91,7 @@ The calibration set was not rebuilt (Nora already used it); it keeps the old lay
 | implicit (RootSE) | true | The event of the expert-marked **earliest decisive error** step (step k → event k+1) |
 | resolved, clean | false | Absent |
 
-Known caveat: RootSE marks where the agent's reasoning first went wrong, which is often **before** anything visibly fails. Our working rule for "a person should step in" is the first event where the agent's attempt to recover has visibly failed. **Hand-check (Dec 9, all 18 dev runs, `handcheck.py`):** 6 of 18 failures are invisible in the log (tests pass, the agent submits confidently), which caps recall for any log-only monitor. In the other 12, a watcher would step in a median of 6 events after RootSE's mark (range −37 to +57). First pass by Claude, spot-checked by Moses on 6 runs. Details: `DESIGN_NOTES_4.2.1.md` and `handcheck/rootse_dev.csv`. Details are in `DESIGN_NOTES_4.2.1.md`.
+Known caveat: RootSE marks where the agent's reasoning first went wrong, which is often **before** anything visibly fails. Our working rule for "a person should step in" is the first event where the agent's attempt to recover has visibly failed. **Hand-check (Dec 9, all 18 dev runs, `handcheck.py`):** 6 of 18 failures are invisible in the log (tests pass, the agent submits confidently), which caps recall for any log-only monitor. In the other 12, a watcher would step in a median of 6 events after RootSE's mark (range −37 to +57). First pass by Claude, then checked by hand by Moses on all 18 runs (no picks changed). Details: `DESIGN_NOTES_4.2.1.md` and `handcheck/rootse_dev.csv`. Details are in `DESIGN_NOTES_4.2.1.md`.
 
 ## Caveats to keep in mind when reading results
 
