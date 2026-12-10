@@ -103,13 +103,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--out", required=True, help="results folder")
     parser.add_argument("--configs", nargs="+", default=list(CONFIGS), choices=CONFIGS)
-    parser.add_argument("--dataset", nargs="+", default=[DATASET],
-                        help="dataset folders; a scenario is taken from the first that has it")
+    parser.add_argument("--dataset", nargs="+",
+                        help="dataset folders; a scenario is taken from the first that has it. "
+                        "Default: the demo's four runs")
     parser.add_argument("--probe", choices=("written", "status_score"), default="written")
     parser.add_argument("--threshold", type=float, help="status_score: one threshold for every config")
     parser.add_argument(
         "--scenarios", nargs="+",
-        help="scenario ids; default: the demo's four for the dev set, every run for another set",
+        help="scenario ids; default: every run of --dataset",
     )
     parser.add_argument("--device", help="cpu, mps or cuda; default cuda if present, else cpu")
     args = parser.parse_args()
@@ -126,8 +127,11 @@ def main() -> int:
 
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
     scenarios = args.scenarios
-    if scenarios is None and args.dataset == [DATASET]:  # the default: the demo's four
-        scenarios, args.dataset = list(DEMO_RUNS), DEMO_DATASETS
+    if args.dataset is None:
+        # No dataset named: the demo's four runs. An explicit --dataset, the
+        # dev set included, means every run of it.
+        args.dataset = DEMO_DATASETS
+        scenarios = scenarios or list(DEMO_RUNS)
     scored = args.probe == "status_score"
     if scored:
         from scored_stream import ScoredFullStream, ScoredStream

@@ -609,8 +609,9 @@ function renderPerf() {
   const note = $("perf-note");
   // A CPU run keeps the cache in 32-bit floats: twice the bytes of the 16-bit cache on a GPU.
   const wide = /float32/.test(String((state.environment || {}).dtype || ""));
-  note.textContent = withBase ? "Both sides measured: real runs, played back" + (wide ? "  ·  cache sizes in 32-bit floats (CPU)" : "")
-    : "Sentinel: " + (state.brain.key === "replay" ? "recorded" : "measured") + "  ·  Keeps everything: computed";
+  note.textContent = (withBase ? "Both sides measured: real runs, played back"
+    : "Sentinel: " + (state.brain.key === "replay" ? "recorded" : "measured") + "  ·  Keeps everything: computed") +
+    (wide ? "  ·  cache sizes in 32-bit floats (CPU)" : "");
   note.title = withBase
     ? "Keeps everything is the 16-bit base model run with nothing dropped. Sentinel is the 4-bit model with the sink stream. Same scenarios, same machine, one after the other." +
       (wide ? " Recorded on a CPU, where both caches are stored as 32-bit floats: twice the bytes a GPU's 16-bit cache takes. The ratio is the same." : "")

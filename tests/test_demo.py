@@ -2,6 +2,7 @@
 
 import os
 import sys
+import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -20,6 +21,17 @@ class DemoRunsTest(unittest.TestCase):
         import run_models
 
         self.assertEqual(list(run_models.DEMO_RUNS), make_replay.TOGETHER)
+
+    def test_the_default_datasets_hold_all_four_runs(self):
+        import run_models
+
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = os.path.join(tmp, "set")
+            run_models.write_dataset(
+                folder, run_models.DEMO_DATASETS, list(run_models.DEMO_RUNS)
+            )
+            written = sorted(os.listdir(os.path.join(folder, "scenarios")))
+        self.assertEqual(written, sorted(r + ".jsonl" for r in run_models.DEMO_RUNS))
 
     def test_every_demo_run_is_tuning_data(self):
         import make_replay

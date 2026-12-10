@@ -1,120 +1,70 @@
 # Sentinel demo
 
-A page that plays agent streams and shows two things side by side:
+A page that plays agent streams and shows the product next to its cost:
 
-- **What you see** (left): the status board a person would watch. Which agents
-  need you, the model's reason, "Got it" to clear a flag, and the agents' output
-  below it.
-- **Under the hood** (right): what watching costs. Tokens read, the cache with
-  and without streaming, the time of every probe, and a row per agent.
+- **Board** (left): what a person would watch. Which agents need you, the model's reason, "Got it" to clear a flag.
+- **Performance** (right): what watching costs. Tokens read, the cache with and without streaming, the time of every probe.
 
-The Both / Board / Performance switch shows either side on its own.
+```
+python3 demo/server.py        # then open http://127.0.0.1:8770
+```
 
-    python3 demo/server.py
+Python 3.10+ is enough for everything except a live model.
 
-Then open http://127.0.0.1:8770, pick what to play from the menu in the header
-and press Start. Only Python 3.10+ is needed.
+## Design
 
-## What it can play
+```
+replays/*.json ─┐
+scenarios/*.jsonl ─┼─> engine.py (one Show at a time, one Brain judging it) ─> server.py ─> index.html
+live model ─────┘
+```
 
-The chip next to the menu always says what is judging the agents.
+**A Show is a stream of events; a Brain answers the checks.** The engine feeds events at a set pace and asks the brain about each agent every few events. The three brains are a replay of a recorded run, the keyword rules, and the real pipeline (`quantization.load_model`, `streaming.Stream`, `detection.check`). The page only renders the engine's state, so every brain gets the same board.
 
-| In the menu | What it is | Where the numbers come from |
-| --- | --- | --- |
-| Four agents: recorded model runs | Four runs on one board, as the 4-bit model read each through its own sink stream, asked with the scored status probe | Recorded: `results/demo_status_2026-12-08/awq_sink`, replayed |
-| One agent: the longest run, 45,000 tokens | The longest dev run alone. It outgrows the model's context | Recorded, same run |
-| One agent: a clean run, 22,000 tokens | A dev run with no problem in it | Recorded, same run |
-| Four agents: keyword rules | Four hand-written samples interleaved; you can type a line as any agent | Live, `detection.rules.rule_check`. No model, so no performance panel |
-| Live model (only with `--brain model`) | The real pipeline on this machine: `quantization.load_model`, `streaming.Stream`, `detection.check` | Live. Needs `pip install torch llmcompressor==0.15.0 transformers==5.21.0` and the AWQ checkpoint folder in the repo root |
+**Replays are the default, because the model is slow on a laptop.** A recorded run holds the model's own verdicts, reasons, cache sizes and probe times; playing it back changes only the pace. `make_replay.py` builds replays from runner result files, and a finished `--brain model` run is saved to `recordings/` and joins the menu.
 
-A `--brain model` run that reaches the end without typed lines is saved to
-`demo/recordings/` and appears in the menu the next time the server starts.
+**The server is local and read-mostly.** It listens on 127.0.0.1, serves no file paths, and takes three small JSON posts (control, a typed line, clearing a flag).
 
-## The four-agent board: what is real and what is arranged
+## What is real and what is arranged
 
-Every verdict, reason, cache size and probe time is the model's own, from the
-recorded run. Three things are arranged, and `make_replay.py` states each:
+Every verdict, reason, cache size and probe time on screen is the model's own. Four things are arranged, and `make_replay.py` states each:
 
-- The four runs were recorded separately, one agent each. The board shows them
-  together, each with its own stream, so Sentinel holds up to 2,052 tokens
-  for each (B and C are shorter than that). The
-  order their events appear in is chosen: each run is spread evenly over the
-  replay so the four finish together.
-- Each run was recorded as agent A. On the board they are A to D, and "Agent A"
-  in a model reply is shown with the board's letter. `raw_reply` is unchanged.
-- The four are two long dev runs and two short own runs from `dev_own`. A is a solved
-  dev run and D is the longest dev run, which outgrows the model's context. B
-  is the first own run where the agent stops and asks a person, and C
-  the first where it hits a problem and fixes it itself. B and C have about
-  1,000 tokens each and are shown in the first 45% of the replay.
-  "Show labels" puts the dataset's answer next to each agent.
+1. **Four runs on one board.** They were recorded separately, each with its own stream of up to 2,052 tokens. Their events are interleaved so the four finish together.
+2. **Letters.** Each run was recorded as agent A; the board shows them as A to D.
+3. **Short runs first.** B and C (about 1,300 tokens each) play in the first 45% of the replay, so their result is on the board while the long runs go on.
+4. **Token counts between checks.** The count was saved only at checks, and is spread over the events in between by their length.
 
-## The probe on the board: the status question, read as a score
+The four runs are tuning data: A is a solved dev run, D the longest dev run (it outgrows the model's context), and B and C are own runs from `dev_own`, one where the agent asks a person and one where it fixes its own problem.
 
-The board's verdicts come from `demo/scored_stream.py`. The model is asked the
-pipeline's status question (WORKING, ASKING, STUCK or DONE). The answer is not
-the word it would write. It is a score: how much the model favours ASKING or
-STUCK over WORKING or DONE for its next token. A score above the threshold is a
-flag, and only then is the model asked for a sentence of context.
+## The probe on the board
 
-The thresholds (-3.1 for the 4-bit model, -4.5 for the 16-bit one) are the cuts
-that got the most of the 15 own runs right (all 15, before they were split
-into `dev_own` and `test_own` on Dec 10), and B and C are two of those 15, so
-their verdicts are not a test of the threshold. They were not tuned on long runs, where the scores sit higher, so they say
-nothing yet about A and D. `results/probe_variants_2026-12-08/` has the
-comparison of the probe variants.
+`scored_stream.py` asks the pipeline's status question (WORKING, ASKING, STUCK, DONE) but does not read the word. It reads a score: how much the model favours ASKING or STUCK over WORKING or DONE for its next token. Above a threshold is a flag, and only then is the model asked for a sentence of context.
 
-## The performance panel: what is measured
+The thresholds (-3.1 for the 4-bit model, -4.5 for the 16-bit one) were picked on the 15 own runs, B and C included, so B and C are not a test of them. They were not tuned on long runs, where scores sit higher: the model flags the clean run A at every probe. That false alarm is shown as it is.
 
-`demo/run_models.py` runs the model for real on the demo's four runs, one
-config after another on this machine. The board's recording has the first and
-the last of these three (`--probe status_score --configs fp16_full awq_sink`):
+## The performance panel
+
+`run_models.py` runs the model for real on the four runs, one config after another:
 
 | Config | Model | Cache |
 | --- | --- | --- |
-| `fp16_full` | base model | every token kept (`demo/full_stream.py`) |
-| `fp16_sink` | base model | 4 sink tokens + the 2,048 newest (`streaming.Stream`) |
-| `awq_sink` | 4-bit AWQ | the same sink stream. This is Sentinel, and what the board shows |
+| `fp16_full` | base | every token kept (`full_stream.py`); stops when the 32,768-token context is full |
+| `fp16_sink` | base | 4 sinks + the 2,048 newest tokens (`streaming.Stream`) |
+| `awq_sink` | 4-bit AWQ | the same sink stream. This is Sentinel |
 
-The first two differ only in streaming, the last two only in quantization.
+The first two differ only in streaming, the last two only in quantization. The panel compares the first and the last; a recording without `fp16_full` falls back to a computed baseline, and the panel's header says which is on screen.
 
-- **Sentinel** (blue): the Stream's own `stats()` from the `awq_sink` run: tokens
-  read, tokens cached, cache bytes, and the seconds each probe took. The token
-  count was saved only at events that had a check; between two checks it is
-  spread over the events by their length.
-- **Keeps everything** (orange): the `fp16_full` run. Transformers' own forward
-  pass and cache, nothing dropped, the same probes at the same events. It stops
-  at the last whole event that fits in the model's 32,768-token context with
-  room left for a probe, and gives no answers after that.
-- A replay made from a recording without `fp16_full` (the Dec 2 runs) falls
-  back to a computed baseline: the same token counts with nothing dropped. The
-  panel's header says which one is on screen.
-
-Two limits on what these numbers mean. On CPU `quantization.load_model` runs
-both models in 32-bit floats and unpacks the 4-bit weights, so "16-bit" and
-"4-bit" here differ in the weights' values, not in memory or speed, and the
-cache sizes shown are 32-bit: twice the bytes of a 16-bit cache on a GPU (the
-ratio between the two caches is the same); its own
-comment says the CPU path is not for measurements. And these are four runs on
-one laptop, so the times show a trend, not a benchmark.
+**Limits.** The recordings were made on a CPU, where both models run in 32-bit floats and the 4-bit weights are unpacked. So "16-bit" and "4-bit" differ in the weights' values, not in memory or speed, and cache sizes are twice a GPU's 16-bit cache (the ratio between the two caches holds). Four runs on one laptop show a trend, not a benchmark.
 
 ## Files
 
-- `server.py`, `engine.py`, `index.html`: the demo.
-- `make_replay.py`: builds `replays/*.json` from a runner result and the dev
-  data in `data/out/dev`. With no arguments it builds the three
-  replays above; pass scenario ids to add other dev runs, one replay each.
-- `run_models.py`, `full_stream.py`, `configs/`: run the three configs above and
-  write runner result files to `results/<name>/`. Needs the `.venv` (below).
-- `make_scenario.py`: builds `scenarios/four_agents.jsonl` from the samples.
-- `video/record.mjs`, `video/encode.swift`: record the page in headless Chrome
-  and encode the frames to .mp4. The header of `record.mjs` has the commands.
+| | |
+| --- | --- |
+| `server.py`, `engine.py`, `index.html` | the demo |
+| `make_replay.py` | results + `data/out/dev`, `dev_own` → `replays/*.json` |
+| `make_scenario.py` | `data/samples` → `scenarios/four_agents.jsonl` (the keyword-rules show) |
+| `run_models.py`, `full_stream.py`, `scored_stream.py`, `configs/` | model runs → `results/<name>/` |
+| `measure_reading.py` | reading speed, one token per pass against one event per pass |
+| `video/` | record the page in headless Chrome and encode it |
 
-The model runs and `--brain model` need torch and the checkpoint's versions:
-
-    python3 -m venv .venv
-    .venv/bin/pip install torch transformers==5.21.0 llmcompressor==0.15.0
-
-Useful options: `--pace 1.5` (seconds between events), `--port 8770`, and for
-the live model `--precision awq4|fp16`, `--device cpu|mps|cuda`, `--window 2048`,
-`--scenario <file>`.
+Model runs and `--brain model` need `pip install torch transformers==5.21.0 llmcompressor==0.15.0` and the AWQ checkpoint in the repo root. Options: `--pace`, `--port`, and for the live model `--precision`, `--device`, `--window`, `--scenario`.

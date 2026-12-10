@@ -130,7 +130,7 @@ class ReplayBrain:
         meta = recording["meta"]
         self.label = f"Replay: {meta.get('label', 'a recorded run')}"
         self.detail = (
-            f"Recorded {meta['made']} on {meta.get('device', 'an unknown device')}. "
+            f"Recorded {meta.get('made', 'earlier')} on {meta.get('device', 'an unknown device')}. "
             "Verdicts, cache sizes and probe times are the model's own, played back."
         )
         self._streams = recording["streams"]

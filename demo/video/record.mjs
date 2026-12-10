@@ -19,8 +19,11 @@ const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/M
 const WIDTH = 1280, HEIGHT = 800, SCALE = 2, BAND = 48, PORT = 9333, MAX_FPS = 20;
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
-// `out` is emptied first, so refuse a folder that does not look like an earlier recording.
-if (existsSync(out) && readdirSync(out).some((name) => name !== "chrome-profile" && !/^\d+\.jpg$|\.json$/.test(name))) {
+// `out` is emptied first, so it must be empty or an earlier recording: only
+// numbered frames, manifest.json and the Chrome profile. Any other file, a
+// replay's .json included, stops the script before it deletes anything.
+const ours = (name) => name === "chrome-profile" || /^(\d{5}\.jpg|manifest\.json)$/.test(name);
+if (existsSync(out) && !readdirSync(out).every(ours)) {
   throw new Error(`${out} holds other files; pass an empty folder.`);
 }
 rmSync(out, { recursive: true, force: true });
