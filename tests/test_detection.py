@@ -54,6 +54,8 @@ class ParseTest(unittest.TestCase):
             "**ALERT**\nStuck.": (ALERT, "Stuck."),
             "ALERT: it asked for a key.": (ALERT, "it asked for a key."),
             "OK: making progress": (NO_ALERT, "making progress"),
+            "**OK.**\nFine.": (NO_ALERT, "Fine."),
+            "ALERT!\nStuck.": (ALERT, "Stuck."),
             "ALERT": (ALERT, ""),
         }
         for raw, (outcome, reason) in cases.items():
@@ -328,6 +330,24 @@ class ScoreTest(unittest.TestCase):
         )
         self.assertEqual(out["labelled_scenarios_without_checks"], 1)  # s2: not run
         self.assertEqual(out["by_case"]["implicit"]["recall"], 1 / 2)
+
+    def test_progress_file_counts_a_finished_scenario_with_no_checks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = [os.path.join(tmp, n) for n in ("l.jsonl", "r.jsonl", "p.json")]
+            labels, results, progress = paths
+            with open(labels, "w") as f:
+                for scenario in ("s1", "s2", "s3"):
+                    label = {"scenario": scenario, "agent": "A", "case": "implicit"}
+                    f.write(json.dumps({**label, "needs_attention": True, "from_event": 2}) + "\n")
+            with open(results, "w") as f:
+                row = {"scenario": "s1", "event": 5, "agent": "A"}
+                f.write(json.dumps({**row, "needs_attention": True, "parsed": True}))
+            with open(progress, "w") as f:  # s2 ran and stopped before a check; s3 never ran
+                json.dump({"done": ["s1", "s2"]}, f)
+            self.assertEqual(score(results, labels)["overall"]["recall"], 1.0)
+            out = score(results, labels, progress_path=progress)
+        self.assertEqual(out["overall"]["recall"], 1 / 2)
+        self.assertEqual(out["labelled_scenarios_without_checks"], 1)
 
     def test_alerted_rate_ignores_the_onset(self):
         out = score(self.results, self.labels)

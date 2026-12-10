@@ -89,12 +89,17 @@ def run_scenario(
             try:
                 stream.feed(format_event(event))
             except ContextOverflow:
+                # Full mode ran out of context. The checks so far are kept and
+                # the rest of the scenario is not run; one long run must not
+                # end the whole experiment.
                 return rows, status, event["i"], trace
         seen.append(event)
         if event["type"] == "start":
             tasks[agent] = event["text"]
             active.append(agent)
 
+        # Checks come after the event is fed, so each one sees it. Every due
+        # agent gets its own question about the same shared log.
         due = due_agents(event, active, config.check_every)
         for checked in due:
             if config.detector == "rule":
@@ -128,6 +133,8 @@ def run_scenario(
                 }
             )
 
+        # One stats sample per checked event: enough to plot memory against
+        # stream length without a row for every event.
         if due and stream is not None:
             trace.append(
                 {"scenario": scenario_id, "event": event["i"], "stats": stream.stats()}
@@ -315,9 +322,10 @@ def run(
     }
     _write_json(base + ".summary.json", summary)
     logger.info(
-        "%d checks over %d scenarios -> %s",
+        "%d checks over %d scenarios, %d unparsed -> %s",
         len(rows),
         summary["scenarios"],
+        unparsed,  # each one scores as no answer, so a high count hides misses
         results_path,
     )
     return summary
@@ -355,6 +363,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         awq_model=args.awq_model,
     )
     factory: StreamFactory | None = None
+    if args.fake and config.detector != "model":
+        parser.error(f"--fake stands in for the model; detector={config.detector} has none")
     if args.fake:
         from runner.fake_stream import FakeStream
 

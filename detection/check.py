@@ -51,9 +51,13 @@ def check(
     if reply_format not in REPLY_FORMATS:
         raise ValueError(f"reply_format must be one of {REPLY_FORMATS}")
     if reply_format == "status":
+        # First query: one word, so a few tokens are enough and a longer reply
+        # is cut off before it can turn into a sentence.
         verdict = parse_status(
             stream.query(build_status_prompt(agent, task), STATUS_MAX_NEW_TOKENS)
         )
+        # Second query only for a flagged agent: most checks are not flags, so
+        # the sentence a person will read costs time only when it is needed.
         if verdict.outcome == ALERT and with_context:
             context = stream.query(
                 build_context_prompt(agent, task, verdict.status), max_new_tokens
@@ -62,6 +66,8 @@ def check(
         return verdict
 
     verdict = parse_reply(stream.query(build_check_prompt(agent, task), max_new_tokens))
+    # Decoding is greedy, so asking the same prompt again gives the same reply;
+    # the retry adds a stricter last line instead.
     if verdict.outcome == UNPARSED and retry_unparsed:
         verdict = parse_reply(
             stream.query(build_check_prompt(agent, task, retry=True), max_new_tokens)

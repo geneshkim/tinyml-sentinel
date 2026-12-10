@@ -23,6 +23,8 @@ class StatusTable:
         if verdict.outcome == UNPARSED:
             return
         previous = self._rows.get(agent)
+        # Sticky: a later OK does not lower a raised flag. The check that says
+        # OK may simply no longer see the evidence, which has left the window.
         if (
             self.sticky
             and previous
