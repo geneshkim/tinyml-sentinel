@@ -14,8 +14,8 @@ prints `unchanged`. **Dec 10**: the 15 own runs were split by trap task into
 | Set | Contents | Use |
 |---|---|---|
 | `data/out/calibration/` | 128 unsolved nebius runs | AWQ calibration only (used Dec 1); never scored |
-| `data/out/dev/` | 18 implicit + 17 clean | Prompt tuning |
-| `data/out/test_real/` | 72 implicit + 42 clean | Headline results |
+| `data/out/dev/` | 36 implicit + 24 clean | Prompt tuning |
+| `data/out/test_real/` | 54 implicit + 35 clean | Headline results |
 | `data/out/test_real_mix2/`, `test_real_mix3/` | 30 scenarios each, 2 or 3 agents | Q4 (sink mode only) |
 | `data/out/dev_own/` | 3 explicit + 4 resolved own Claude Code runs (tasks e1, e4, r2, r3) | Tuning |
 | `data/out/dev_own_mix/` | 14 scenarios: each `dev_own` run inside a long clean `dev` run | Tuning |

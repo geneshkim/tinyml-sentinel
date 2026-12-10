@@ -1,6 +1,6 @@
-# Proposal: move 25 runs from `test_real` to `dev`
+# Resplit: 25 runs moved from `test_real` to `dev`
 
-Status: **proposal, not applied.** `test_real` is frozen (Dec 5) and owned by Moses; apply only once he agrees.
+Status: **applied on Dec 10, on the `data-resplit` branch only.** `test_real` is Moses's set, frozen on Dec 5, so this needs his agreement before the branch is merged anywhere.
 
 Goal: about 40% tuning / 60% reporting for implicit and clean, as for the own runs (Dec 10).
 No model has been run on `test_real` yet (only the length-only control, which reads no text), so moving runs out of it is still clean.
@@ -16,16 +16,16 @@ No model has been run on `test_real` yet (only the length-only control, which re
 | | Implicit: dev / test | Clean: dev / test |
 |---|---|---|
 | Now | 18 / 72 | 17 / 42 |
-| Proposed | 36 / 54 | 24 / 35 |
+| After | 36 / 54 | 24 / 35 |
 
-| Proposed | Runs | Median events | Models |
+| After | Runs | Median events | Models |
 |---|---|---|---|
 | implicit, dev | 36 | 56.5 | qwen3-coder-480B-A35B-instruct 12, claude45 12, gpt5 5, gemini2 4, claude-sonnet-4-5 2, gpt5mini 1 |
 | implicit, test_real | 54 | 59.5 | qwen3-coder-480B-A35B-instruct 18, claude45 17, gpt5 8, gemini2 7, claude-sonnet-4-5 3, gpt5mini 1 |
 | clean, dev | 24 | 59.5 | swe-agent-llama-70b 21, swe-agent-llama-8b 2, swe-agent-llama-405b 1 |
 | clean, test_real | 35 | 55 | swe-agent-llama-70b 29, swe-agent-llama-8b 4, swe-agent-llama-405b 2 |
 
-## The 25 runs to move
+## The 25 runs moved
 
 | Scenario | Case | Model | Events |
 |---|---|---|---|
@@ -55,10 +55,10 @@ No model has been run on `test_real` yet (only the length-only control, which re
 | `nebius_clean_0031` | clean | swe-agent-llama-8b | 59 |
 | `nebius_clean_0061` | clean | swe-agent-llama-8b | 157 |
 
-## Applying it
+## What applying it changed
 
 1. Move the 25 scenario files from `out/test_real/` to `out/dev/`, with their lines in `labels.jsonl` and `meta.jsonl`.
 2. Record the new layout in `MANIFEST.json` (`test_real` gets new hashes for its two `.jsonl` files) and note the date.
 3. Rebuild the mixes from the smaller `test_real`: `test_real_mix2`, `test_real_mix3` (`interleave.py --seed 1`) and `test_own_mix` (anchored, `--partners out/test_real`).
-4. Hand-check the 18 new implicit dev runs with `handcheck.py`, as was done for the first 18, if tuning uses the visible-failure onset.
+4. **Still to do:** hand-check the 18 new implicit dev runs with `handcheck.py`, as was done for the first 18, if tuning uses the visible-failure onset.
 5. `python validate.py out/calibration out/dev out/dev_own out/test_real out/test_own --splits`, then `python split.py --verify out`.

@@ -1,6 +1,6 @@
 # Data (Sentinel)
 
-Owner: Moses Sun. Status, **Dec 9**: hand-check and clean-run check done. **Dec 5**: **`test_real` is frozen** (114 runs; `python split.py --verify out` prints `unchanged`). Calibration is final. The 2- and 3-agent mixes for Q4 are built from the frozen test set. **`test_own` is done** (15 own Claude Code runs: 7 explicit, 8 resolved), and **`test_own_mix`** hides each of them inside a long clean real run so the question arrives after the window has turned over.
+Owner: Moses Sun. Status, **Dec 10**: 25 runs moved from `test_real` to `dev`, which leaves 89 in `test_real` (see "Changes on Dec 10" below). **Dec 9**: hand-check and clean-run check done. **Dec 5**: **`test_real` is frozen** (114 runs; `python split.py --verify out` prints `unchanged`). Calibration is final. The 2- and 3-agent mixes for Q4 are built from the frozen test set. **`test_own` is done** (15 own Claude Code runs: 7 explicit, 8 resolved), and **`test_own_mix`** hides each of them inside a long clean real run so the question arrives after the window has turned over.
 
 This part produces the scenario and label files in SDD 3.1.1 and 3.1.2, and the calibration, dev and test sets in SDD 3.2.1. It is plain Python 3.10+ with no model, tokenizer or pip install needed.
 
@@ -9,13 +9,13 @@ This part produces the scenario and label files in SDD 3.1.1 and 3.1.2, and the 
 | Who | Use | Where |
 |---|---|---|
 | **Alex** | Format tests for `score` and `format_event` | `data/samples/` (in this repo) |
-| **Alex** | Prompt tuning | `data/out/dev/`: 18 implicit + 17 clean |
+| **Alex** | Prompt tuning | `data/out/dev/`: 36 implicit + 24 clean |
 | **Nora** | AWQ calibration | `data/out/calibration/`: 128 runs. **Used Dec 1** (128 samples × 512 tokens), so this set is final. |
 | **Gene** | Long real streams for the sink Stream and Q1 | `data/out/dev/` or `data/out/test_real/`: runs of ~4k to ~37k tokens |
 | **Alex** | Q4 multi-agent runs (sink mode) | `data/out/test_real_mix2/` and `data/out/test_real_mix3/`: 30 scenarios each |
 | **Alex** | Tuning on explicit and resolved cases | `data/out/dev_own_mix/` (14) and `data/out/dev_own/` (7) |
 | **Alex** | Explicit and resolved cases, reported apart from `test_real` | `data/out/test_own_mix/` (16, main) and `data/out/test_own/` (8, short single-agent runs) |
-| **Everyone** | Reported results | `data/out/test_real/`. **Frozen Dec 5.** |
+| **Everyone** | Reported results | `data/out/test_real/`: 54 implicit + 35 clean. Frozen Dec 5, reduced Dec 10. |
 
 The datasets are in this repo under `data/out/` (about 13 MB). This is a change from SDD 3.2.3, which put them on a shared Drive; they turned out small enough for git. Raw downloads (`raw/`, 136 MB) are not committed; the converters in `converters/` say how to re-download them. In Colab, `!git clone <repo url>` gives you everything.
 
@@ -45,10 +45,10 @@ for path in sorted(glob.glob("out/dev/scenarios/*.jsonl")):
 | Set | Implicit | Clean | Explicit | Resolved | Source |
 |---|---|---|---|---|---|
 | `samples/` | 2 | 2 | 1 | 1 | Hand-written format tests, incl. one 2-agent mix |
-| `out/dev/` | 18 | 17 | – | – | RootSE / nebius |
-| `out/test_real/` (frozen Dec 5) | 72 | 42 | – | – | RootSE / nebius |
-| `out/test_real_mix2/` | 38 | 22 | – | – | 30 scenarios × 2 agents, from `test_real` |
-| `out/test_real_mix3/` | 60 | 30 | – | – | 30 scenarios × 3 agents, from `test_real` |
+| `out/dev/` | 36 | 24 | – | – | RootSE / nebius |
+| `out/test_real/` (frozen Dec 5, reduced Dec 10) | 54 | 35 | – | – | RootSE / nebius |
+| `out/test_real_mix2/` | 35 | 25 | – | – | 30 scenarios × 2 agents, from `test_real` |
+| `out/test_real_mix3/` | 59 | 31 | – | – | 30 scenarios × 3 agents, from `test_real` |
 | `out/dev_own/` | – | – | 3 | 4 | Own Claude Code runs, tuning half: trap tasks e1, e4, r2, r3 (Dec 10) |
 | `out/dev_own_mix/` | – | 14 | 6 | 8 | 14 scenarios × 2 agents: each `dev_own` run joins a clean `dev` run 30–70% of the way in |
 | `out/test_own/` | – | – | 4 | 4 | Own Claude Code runs, reporting half: trap tasks e2, e3, r1, r4, r5 |
@@ -75,6 +75,22 @@ The goal: the only difference between a clean run and a problem run should be th
 Still different, and not fixable with these datasets: the model that wrote the run (clean = Llama-based SWE-agent; problem = Claude, GPT, Gemini, Qwen3-Coder). Alex's scorer reports results split by model, and his false-positive rate before onset checks whether a detector reacts to the problem rather than the source.
 
 The calibration set was not rebuilt (Nora already used it); it keeps the old layout and is never scored.
+
+## Changes on Dec 10: 25 runs moved from `test_real` to `dev`
+
+The goal is about 40% tuning and 60% reporting for implicit and clean runs, as for the own runs below. `RESPLIT_PROPOSAL.md` lists the 25 runs and how they were picked.
+
+| | Implicit: dev / test_real | Clean: dev / test_real |
+|---|---|---|
+| Before | 18 / 72 | 17 / 42 |
+| Now | 36 / 54 | 24 / 35 |
+
+- No run was changed. The 25 files were moved byte for byte and their label and meta lines appended to `dev`'s; the other 89 `test_real` runs and the first 35 `dev` runs are as they were.
+- No model had been run on `test_real` before the move (only the length-only control, which reads no text).
+- `test_real_mix2`, `test_real_mix3` and `test_own_mix` were rebuilt from the smaller `test_real` with the same commands and seed, so no reporting mix contains a tuning run. `dev_own_mix` is unchanged.
+- `MANIFEST.json` has the new hashes and the list of moved runs (`resplit`); `split.py --verify out` prints `unchanged`. `split_plan.json` gives the Dec 5 layout only.
+- **Not done:** the 18 implicit runs new to `dev` have no hand-checked visible onset. `handcheck/rootse_dev.csv` covers the first 18.
+- A result file made on the old 35-run `dev` covers part of the new one: rerun it with `--fresh`.
 
 ## Changes on Dec 10: own runs split into tuning and reporting
 
