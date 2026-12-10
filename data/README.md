@@ -13,7 +13,8 @@ This part produces the scenario and label files in SDD 3.1.1 and 3.1.2, and the 
 | **Nora** | AWQ calibration | `data/out/calibration/`: 128 runs. **Used Dec 1** (128 samples × 512 tokens), so this set is final. |
 | **Gene** | Long real streams for the sink Stream and Q1 | `data/out/dev/` or `data/out/test_real/`: runs of ~4k to ~37k tokens |
 | **Alex** | Q4 multi-agent runs (sink mode) | `data/out/test_real_mix2/` and `data/out/test_real_mix3/`: 30 scenarios each |
-| **Alex** | Explicit and resolved cases, reported apart from `test_real` | `data/out/test_own_mix/` (30, main) and `data/out/test_own/` (15, short single-agent runs) |
+| **Alex** | Tuning on explicit and resolved cases | `data/out/dev_own_mix/` (14) and `data/out/dev_own/` (7) |
+| **Alex** | Explicit and resolved cases, reported apart from `test_real` | `data/out/test_own_mix/` (16, main) and `data/out/test_own/` (8, short single-agent runs) |
 | **Everyone** | Reported results | `data/out/test_real/`. **Frozen Dec 5.** |
 
 The datasets are in this repo under `data/out/` (about 13 MB). This is a change from SDD 3.2.3, which put them on a shared Drive; they turned out small enough for git. Raw downloads (`raw/`, 136 MB) are not committed; the converters in `converters/` say how to re-download them. In Colab, `!git clone <repo url>` gives you everything.
@@ -48,8 +49,10 @@ for path in sorted(glob.glob("out/dev/scenarios/*.jsonl")):
 | `out/test_real/` (frozen Dec 5) | 72 | 42 | – | – | RootSE / nebius |
 | `out/test_real_mix2/` | 38 | 22 | – | – | 30 scenarios × 2 agents, from `test_real` |
 | `out/test_real_mix3/` | 60 | 30 | – | – | 30 scenarios × 3 agents, from `test_real` |
-| `out/test_own/` | – | – | 7 | 8 | Own Claude Code runs on 9 trap tasks (`own_tasks/`), Dec 5 |
-| `out/test_own_mix/` | – | 30 | 14 | 16 | 30 scenarios × 2 agents: each own run joins a clean `test_real` run 30–70% of the way in |
+| `out/dev_own/` | – | – | 3 | 4 | Own Claude Code runs, tuning half: trap tasks e1, e4, r2, r3 (Dec 10) |
+| `out/dev_own_mix/` | – | 14 | 6 | 8 | 14 scenarios × 2 agents: each `dev_own` run joins a clean `dev` run 30–70% of the way in |
+| `out/test_own/` | – | – | 4 | 4 | Own Claude Code runs, reporting half: trap tasks e2, e3, r1, r4, r5 |
+| `out/test_own_mix/` | – | 16 | 8 | 8 | 16 scenarios × 2 agents: each `test_own` run joins a clean `test_real` run 30–70% of the way in |
 | `out/calibration/` | – | – | – | – | nebius (unsolved runs) |
 
 - **Implicit**: [RootSE](https://huggingface.co/datasets/dengdan1999/RootSE) (MIT). These are failed runs from SWE-agent, OpenHands and SWE-agent-live. AutoCodeRover and runs under 8 steps are excluded, because they are 3-step single-shot runs, not streams. Median 58 events, about 15k tokens.
@@ -72,6 +75,21 @@ The goal: the only difference between a clean run and a problem run should be th
 Still different, and not fixable with these datasets: the model that wrote the run (clean = Llama-based SWE-agent; problem = Claude, GPT, Gemini, Qwen3-Coder). Alex's scorer reports results split by model, and his false-positive rate before onset checks whether a detector reacts to the problem rather than the source.
 
 The calibration set was not rebuilt (Nora already used it); it keeps the old layout and is never scored.
+
+## Changes on Dec 10: own runs split into tuning and reporting
+
+Before this, every explicit and resolved run was in `test_own`, so there was nothing to tune on for those two cases.
+The 15 runs are now split **by trap task**, so two runs of the same task never sit on both sides:
+
+| | Trap tasks | Explicit | Resolved | Mixes |
+|---|---|---|---|---|
+| `dev_own` (tuning) | e1, e4, r2, r3 | 3 | 4 | `dev_own_mix`: 14 |
+| `test_own` (reporting) | e2, e3, r1, r4, r5 | 4 | 4 | `test_own_mix`: 16 |
+
+- No run was changed. The 7 tuning runs were moved byte for byte, and `test_own_mix` keeps its 16 mixes whose own run is a reporting run.
+- `dev_own_mix` was rebuilt with clean partners from `dev`, not `test_real`, so tuning never reads a reporting run: `python interleave.py --anchor out/dev_own --partners out/dev --out out/dev_own_mix --per-anchor 2 --seed 1`.
+- `MANIFEST.json` records the new layout and the split (`own_split`). Every other file is unchanged; `split.py --verify out` prints `unchanged`.
+- **Limitations to state when reporting.** 4 explicit and 4 resolved runs are too few for an accuracy figure; report counts (e.g. 3 of 4), not percentages. The 8 reporting runs come from 5 trap tasks, so they are not independent samples. And before this split the `status_score` thresholds were chosen on all 15 own runs, reporting half included: re-tune on `dev_own` before reporting on `test_own`.
 
 ## Changes on Dec 5
 
