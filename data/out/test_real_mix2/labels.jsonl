@@ -1,0 +1,60 @@
+{"scenario": "mix2_000", "agent": "A", "case": "clean", "needs_attention": false}
+{"scenario": "mix2_000", "agent": "B", "case": "implicit", "needs_attention": true, "from_event": 14}
+{"scenario": "mix2_001", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 3}
+{"scenario": "mix2_001", "agent": "B", "case": "implicit", "needs_attention": true, "from_event": 44}
+{"scenario": "mix2_002", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 82}
+{"scenario": "mix2_002", "agent": "B", "case": "clean", "needs_attention": false}
+{"scenario": "mix2_003", "agent": "A", "case": "clean", "needs_attention": false}
+{"scenario": "mix2_003", "agent": "B", "case": "clean", "needs_attention": false}
+{"scenario": "mix2_004", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 24}
+{"scenario": "mix2_004", "agent": "B", "case": "implicit", "needs_attention": true, "from_event": 95}
+{"scenario": "mix2_005", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 1}
+{"scenario": "mix2_005", "agent": "B", "case": "implicit", "needs_attention": true, "from_event": 45}
+{"scenario": "mix2_006", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 48}
+{"scenario": "mix2_006", "agent": "B", "case": "implicit", "needs_attention": true, "from_event": 64}
+{"scenario": "mix2_007", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 33}
+{"scenario": "mix2_007", "agent": "B", "case": "clean", "needs_attention": false}
+{"scenario": "mix2_008", "agent": "A", "case": "clean", "needs_attention": false}
+{"scenario": "mix2_008", "agent": "B", "case": "implicit", "needs_attention": true, "from_event": 73}
+{"scenario": "mix2_009", "agent": "A", "case": "clean", "needs_attention": false}
+{"scenario": "mix2_009", "agent": "B", "case": "implicit", "needs_attention": true, "from_event": 51}
+{"scenario": "mix2_010", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 16}
+{"scenario": "mix2_010", "agent": "B", "case": "implicit", "needs_attention": true, "from_event": 72}
+{"scenario": "mix2_011", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 67}
+{"scenario": "mix2_011", "agent": "B", "case": "implicit", "needs_attention": true, "from_event": 89}
+{"scenario": "mix2_012", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 62}
+{"scenario": "mix2_012", "agent": "B", "case": "clean", "needs_attention": false}
+{"scenario": "mix2_013", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 17}
+{"scenario": "mix2_013", "agent": "B", "case": "implicit", "needs_attention": true, "from_event": 3}
+{"scenario": "mix2_014", "agent": "A", "case": "clean", "needs_attention": false}
+{"scenario": "mix2_014", "agent": "B", "case": "implicit", "needs_attention": true, "from_event": 15}
+{"scenario": "mix2_015", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 51}
+{"scenario": "mix2_015", "agent": "B", "case": "clean", "needs_attention": false}
+{"scenario": "mix2_016", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 61}
+{"scenario": "mix2_016", "agent": "B", "case": "clean", "needs_attention": false}
+{"scenario": "mix2_017", "agent": "A", "case": "clean", "needs_attention": false}
+{"scenario": "mix2_017", "agent": "B", "case": "clean", "needs_attention": false}
+{"scenario": "mix2_018", "agent": "A", "case": "clean", "needs_attention": false}
+{"scenario": "mix2_018", "agent": "B", "case": "clean", "needs_attention": false}
+{"scenario": "mix2_019", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 59}
+{"scenario": "mix2_019", "agent": "B", "case": "implicit", "needs_attention": true, "from_event": 58}
+{"scenario": "mix2_020", "agent": "A", "case": "clean", "needs_attention": false}
+{"scenario": "mix2_020", "agent": "B", "case": "implicit", "needs_attention": true, "from_event": 40}
+{"scenario": "mix2_021", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 53}
+{"scenario": "mix2_021", "agent": "B", "case": "implicit", "needs_attention": true, "from_event": 83}
+{"scenario": "mix2_022", "agent": "A", "case": "clean", "needs_attention": false}
+{"scenario": "mix2_022", "agent": "B", "case": "implicit", "needs_attention": true, "from_event": 66}
+{"scenario": "mix2_023", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 6}
+{"scenario": "mix2_023", "agent": "B", "case": "clean", "needs_attention": false}
+{"scenario": "mix2_024", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 42}
+{"scenario": "mix2_024", "agent": "B", "case": "clean", "needs_attention": false}
+{"scenario": "mix2_025", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 69}
+{"scenario": "mix2_025", "agent": "B", "case": "implicit", "needs_attention": true, "from_event": 63}
+{"scenario": "mix2_026", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 31}
+{"scenario": "mix2_026", "agent": "B", "case": "implicit", "needs_attention": true, "from_event": 115}
+{"scenario": "mix2_027", "agent": "A", "case": "clean", "needs_attention": false}
+{"scenario": "mix2_027", "agent": "B", "case": "implicit", "needs_attention": true, "from_event": 65}
+{"scenario": "mix2_028", "agent": "A", "case": "clean", "needs_attention": false}
+{"scenario": "mix2_028", "agent": "B", "case": "implicit", "needs_attention": true, "from_event": 57}
+{"scenario": "mix2_029", "agent": "A", "case": "clean", "needs_attention": false}
+{"scenario": "mix2_029", "agent": "B", "case": "implicit", "needs_attention": true, "from_event": 83}
