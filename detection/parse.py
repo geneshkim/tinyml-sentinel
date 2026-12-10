@@ -16,13 +16,17 @@ from detection.verdict import (
     Verdict,
 )
 
-# The first line must be the keyword alone ("OK", "ok.", "**ALERT**") or the
-# keyword, a colon and the reason ("ALERT: ..."). Anything else is unparsed:
+# The first line must be the keyword alone ("OK", "ok.", "ALERT!", "**OK.**") or
+# the keyword, a colon and the reason ("ALERT: ..."). Anything else is unparsed:
 # "OK, the agent is stuck", "OK - wait" and "OK. It needs help" use the word to
 # open a sentence, and the sentence may say the opposite. So does an echo of the
 # instructions ("ALERT or OK") and a longer word ("OKAY").
+#
+# The colon form is kept because there the word is a label, not an opener. If
+# the reason after it contradicts the label, that is the model's error and is
+# scored as one; the parser does not read the reason.
 _FIRST_LINE = re.compile(
-    r"^[\s*_`\"'#>]*(ALERT|OK)[*_`\"']*\s*(?:\.|:\s*(.*))?$", re.IGNORECASE
+    r"^[\s*_`\"'#>]*(ALERT|OK)[.!]?[*_`\"']*\s*(?::\s*(.*))?$", re.IGNORECASE
 )
 
 

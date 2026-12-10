@@ -6,6 +6,7 @@ the events as they arrive. A query appends the prompt and the template's closing
 inside ``StreamingQwen.temporary()``, so nothing from a check stays in the cache.
 """
 
+import re
 import time
 from typing import Any
 
@@ -78,6 +79,11 @@ class Stream:
                 model, sinks=config.n_sinks, recent=config.window
             )
         self._stop = _stop_ids(model, tokenizer)
+        # Every string the tokenizer maps to one reserved id: the chat-control
+        # tokens and the ones not marked "special", such as <tool_call>.
+        # Longest first, so a longer string wins over one it contains.
+        reserved = sorted(tokenizer.get_added_vocab(), key=len, reverse=True)
+        self._reserved = re.compile("|".join(map(re.escape, reserved)) or r"(?!)")
         opening, self._closing = _chat_frame(tokenizer)
         self._fed_tokens = 0
         self._feed_seconds = 0.0
@@ -91,13 +97,28 @@ class Stream:
         Log and prompt text is data: a "<|im_end|>" an agent printed must stay
         plain text, or the log could close the user turn and write its own
         assistant reply. Only the chat frame (`frame=True`) may produce the
-        tokenizer's control tokens.
+        tokenizer's reserved tokens.
         """
-        return list(
-            self._tokenizer.encode(
-                text, add_special_tokens=False, split_special_tokens=not frame
+        if frame:
+            return list(self._tokenizer.encode(text, add_special_tokens=False))
+
+        def plain(piece: str) -> list[int]:
+            return list(
+                self._tokenizer.encode(
+                    piece, add_special_tokens=False, split_special_tokens=True
+                )
             )
-        )
+
+        # split_special_tokens covers only the tokens marked special. A
+        # reserved string is therefore also cut after its first character and
+        # the two parts encoded apart, so neither can match it.
+        ids: list[int] = []
+        end = 0
+        for match in self._reserved.finditer(text):
+            word = match.group()
+            ids += plain(text[end : match.start()]) + plain(word[:1]) + plain(word[1:])
+            end = match.end()
+        return ids + plain(text[end:])
 
     def _clock(self) -> float:
         """The time once queued GPU work has finished, so each span covers its own work."""
@@ -130,7 +151,10 @@ class Stream:
                 if step + 1 < max_new_tokens:  # the last token needs no next one
                     logits = self._core.append_ids([token])
         self._query_seconds += self._clock() - start
-        self._query_tokens += len(ids) + len(reply)
+        # Tokens that went through the model: the prompt, and every reply token
+        # but a last one cut off by the limit, which is never fed back.
+        capped = len(reply) == max_new_tokens
+        self._query_tokens += len(ids) + len(reply) - (1 if capped and reply else 0)
         return str(self._tokenizer.decode(reply, skip_special_tokens=True))
 
     def stats(self) -> dict[str, Any]:

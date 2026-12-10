@@ -79,8 +79,21 @@ def prompt_fingerprint() -> str:
     The runner stores it with a run's progress and summary, so results made
     with different prompt wording are never resumed into one file.
     """
+    # The model reads the log as format_event lays it out, so a change to the
+    # tags or to the start/finish lines counts as a change of wording too.
+    sample = "".join(
+        format_event({"i": i, "agent": "A", "type": kind, "text": "one\ntwo"})
+        for i, kind in enumerate(("start", "output", "finish"))
+    )
     text = "\x00".join(
-        (PROMPT_VERSION, CHECK_PROMPT, STATUS_PROMPT, CONTEXT_PROMPT, RETRY_SUFFIX)
+        (
+            PROMPT_VERSION,
+            CHECK_PROMPT,
+            STATUS_PROMPT,
+            CONTEXT_PROMPT,
+            RETRY_SUFFIX,
+            sample,
+        )
     )
     return f"{PROMPT_VERSION}-{hashlib.sha256(text.encode()).hexdigest()[:12]}"
 

@@ -2,6 +2,7 @@
 
     python -m detection.score results/default.jsonl data/out/dev/labels.jsonl
     python -m detection.score results/default.jsonl data/out/dev/labels.jsonl --meta data/out/dev/meta.jsonl
+    python -m detection.score results/default.jsonl data/out/dev/labels.jsonl --progress results/default.progress.json
 
 With --meta it also reads the dataset's meta.jsonl and adds a breakdown by the
 model that wrote each run (or another meta field, with --group-by).
@@ -18,13 +19,17 @@ Which agents count: every labelled agent of a scenario that has at least one
 result row. A needs-attention agent with no parsed check at or after its
 from_event (never checked, or the run stopped first) is a miss in recall, and
 counts.agents_needing_attention_without_checks says how many had no row at all.
-Scenarios with no rows (a --limit run) are left out, and labelled_scenarios_
-without_checks counts them.
+Scenarios with no rows are left out, and labelled_scenarios_without_checks
+counts them: from the rows alone, a scenario a --limit run never started looks
+the same as one that stopped before its first check. With --progress, the
+runner's list of finished scenarios decides instead, and the second kind counts.
 
 alerted_rate_per_agent ignores from_event: the share of needs-attention agents
 that got at least one alert at any time. Its counterpart on resolved and clean
 agents is false_positive_rate_per_agent. Together they say whether the detector
 separates problem runs from clean ones without relying on where the onset is.
+The two denominators differ on purpose: an unchecked needs-attention agent is a
+miss, but an unchecked clean agent cannot be a false alarm and is left out.
 
 Checks before from_event are negatives from the same source as the positives:
 the agent has not gone wrong yet. false_positive_rate_before_onset is the share
@@ -188,6 +193,7 @@ def score(
     early_alert: str = "fp",
     meta_path: str | None = None,
     group_by: str = "model",
+    progress_path: str | None = None,
 ) -> dict[str, Any]:
     """Score one result file against a label file.
 
@@ -205,6 +211,8 @@ def score(
         group_by: The meta field to group by. The default is the model that
             wrote the run. A scenario whose meta lacks the field, such as an
             interleaved one, is grouped as "unknown".
+        progress_path: The run's .progress.json. When given, its finished
+            scenarios are the ones scored, even one with no result row.
 
     Returns:
         A dict with "overall", "by_case" and, with meta_path, "by_group": for
@@ -223,6 +231,9 @@ def score(
 
     # Agents in scope: every labelled agent of a scenario the run reached.
     reached = {r["scenario"] for r in rows}
+    if progress_path is not None:
+        with open(progress_path, encoding="utf-8") as f:
+            reached |= set(json.load(f)["done"])
     agents = [key for key in labels if key[0] in reached]
 
     out: dict[str, Any] = {
@@ -293,6 +304,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--group-by", default="model", help="meta field to group by (default: model)"
     )
+    parser.add_argument(
+        "--progress",
+        help="the run's .progress.json: score every scenario it finished, "
+        "even one with no checks",
+    )
     args = parser.parse_args(argv)
     out = score(
         args.results,
@@ -300,6 +316,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "ignore" if args.ignore_early else "fp",
         meta_path=args.meta,
         group_by=args.group_by,
+        progress_path=args.progress,
     )
     print(json.dumps(out, indent=2))
     return 0
