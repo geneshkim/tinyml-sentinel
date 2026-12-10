@@ -117,6 +117,7 @@ def run_scenario(
                     config.retry_unparsed,
                     config.reply_format,
                     config.with_context,
+                    config.score_threshold,
                 )
             status.update(checked, verdict, event["i"])
             parsed = verdict.outcome != UNPARSED
@@ -130,6 +131,7 @@ def run_scenario(
                     "parsed": parsed,
                     "raw_reply": verdict.raw_reply,
                     "status": verdict.status,
+                    "score": verdict.score,
                 }
             )
 

@@ -119,7 +119,7 @@ class RunnerTest(unittest.TestCase):
         )
         self.assertEqual([r["status"] for r in rows], ["", "", "", ""])
         self.assertEqual(
-            set(rows[0]) - {"status"},
+            set(rows[0]) - {"status", "score"},
             {
                 "scenario",
                 "event",

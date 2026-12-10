@@ -1,11 +1,18 @@
 """One check: ask the model about one agent through stream.query (SDD 3.3.3).
 
-Two reply formats, chosen by `reply_format`:
-  alert_ok  one query; the model writes ALERT or OK, then a sentence of reason.
-  status    one query for a single status word (see STATUSES). A second query
-            asks for a sentence of context, only when the status needs attention.
+Three reply formats, chosen by `reply_format`:
+  alert_ok      one query; the model writes ALERT or OK, then a sentence of reason.
+  status        one query for a single status word (see STATUSES). A second query
+                asks for a sentence of context, only when the status needs attention.
+  status_score  the status question, but nothing is generated: the answer is how
+                much the model favours ASKING or STUCK over WORKING or DONE as
+                its next word, compared with a threshold. The written word is
+                the favourite of four; a score keeps how close the call was, so
+                the operating point can be chosen on tuning data. Context as in
+                status.
 """
 
+import math
 from dataclasses import replace
 
 from detection.parse import parse_reply, parse_status
@@ -14,12 +21,49 @@ from detection.prompts import (
     build_context_prompt,
     build_status_prompt,
 )
-from detection.types import Stream
-from detection.verdict import ALERT, UNPARSED, Verdict
+from detection.types import ScoringStream, Stream
+from detection.verdict import (
+    ALERT,
+    ATTENTION_STATUSES,
+    NO_ALERT,
+    STATUSES,
+    UNPARSED,
+    Verdict,
+)
 
 DEFAULT_MAX_NEW_TOKENS = 48
 STATUS_MAX_NEW_TOKENS = 4
-REPLY_FORMATS = ("alert_ok", "status")
+REPLY_FORMATS = ("alert_ok", "status", "status_score")
+
+
+def _log_sum(values: list[float]) -> float:
+    top = max(values)
+    return top + math.log(sum(math.exp(v - top) for v in values))
+
+
+def status_score(stream: ScoringStream, agent: str, task: str, threshold: float) -> Verdict:
+    """Answer the status question from the model's next-word scores.
+
+    The score is log P(ASKING or STUCK) - log P(WORKING or DONE) for the first
+    word of the reply. Above `threshold` is an alert. The status is the more
+    likely word on the side the threshold chose.
+    """
+    words = [s.upper() for s in STATUSES]
+    logp = stream.word_scores(build_status_prompt(agent, task), words)
+    sides: dict[bool, list[str]] = {True: [], False: []}
+    for word in words:
+        sides[word.lower() in ATTENTION_STATUSES].append(word)
+    score = _log_sum([logp[w] for w in sides[True]]) - _log_sum(
+        [logp[w] for w in sides[False]]
+    )
+    alert = score > threshold
+    word = max(sides[alert], key=lambda w: logp[w])
+    return Verdict(
+        ALERT if alert else NO_ALERT,
+        raw_reply=f"{word} (score {score:+.3f}, threshold {threshold:+.2f})",
+        status=word.lower(),
+        score=score,
+    )
 
 
 def check(
@@ -30,6 +74,7 @@ def check(
     retry_unparsed: bool = False,
     reply_format: str = "alert_ok",
     with_context: bool = True,
+    score_threshold: float = 0.0,
 ) -> Verdict:
     """Ask the model whether one agent needs a person to step in.
 
@@ -41,21 +86,26 @@ def check(
         max_new_tokens: Length limit for the sentence of reason or context.
         retry_unparsed: In the alert_ok format, ask once more, with a stricter
             prompt, when the first reply cannot be parsed.
-        reply_format: "alert_ok" or "status".
-        with_context: In the status format, ask for a sentence of context when
+        reply_format: One of REPLY_FORMATS.
+        with_context: In the status formats, ask for a sentence of context when
             the status needs attention.
+        score_threshold: In the status_score format, the score above which an
+            agent is flagged. The stream must then have word_scores.
 
     Raises:
         ValueError: If reply_format is not one of REPLY_FORMATS.
     """
     if reply_format not in REPLY_FORMATS:
         raise ValueError(f"reply_format must be one of {REPLY_FORMATS}")
-    if reply_format == "status":
+    if reply_format == "status_score":
+        verdict = status_score(stream, agent, task, score_threshold)  # type: ignore[arg-type]
+    elif reply_format == "status":
         # First query: one word, so a few tokens are enough and a longer reply
         # is cut off before it can turn into a sentence.
         verdict = parse_status(
             stream.query(build_status_prompt(agent, task), STATUS_MAX_NEW_TOKENS)
         )
+    if reply_format != "alert_ok":
         # Second query only for a flagged agent: most checks are not flags, so
         # the sentence a person will read costs time only when it is needed.
         if verdict.outcome == ALERT and with_context:

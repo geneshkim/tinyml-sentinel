@@ -149,6 +149,44 @@ class CheckTest(unittest.TestCase):
         check(stream, "A", "Fix the test.", reply_format="status", with_context=False)
         self.assertEqual(len(stream.prompts), 4)
 
+    def test_status_score_compares_the_score_with_the_threshold(self):
+        class Scores(FakeStream):
+            logp = {"WORKING": -1.0, "ASKING": -3.0, "STUCK": -2.0, "DONE": -4.0}
+
+            def word_scores(self, prompt, words):
+                self.prompts.append(prompt)
+                return {w: self.logp[w] for w in words}
+
+        stream = Scores(reply="It repeats a failing test.")
+        # log(e^-3 + e^-2) - log(e^-1 + e^-4) = -0.735
+        quiet = check(stream, "A", "t", reply_format="status_score")
+        self.assertEqual((quiet.outcome, quiet.status), (NO_ALERT, "working"))
+        self.assertAlmostEqual(quiet.score, -0.735, places=3)
+        self.assertEqual(len(stream.prompts), 1)  # nothing is asked after a no-alert
+        flagged = check(stream, "A", "t", reply_format="status_score", score_threshold=-1.0)
+        self.assertEqual((flagged.outcome, flagged.status), (ALERT, "stuck"))
+        self.assertEqual(flagged.reason, "It repeats a failing test.")
+        self.assertEqual(flagged.score, quiet.score)
+
+    def test_tune_picks_the_threshold_that_separates_the_agents(self):
+        from detection.tune import choose, sweep
+
+        labels = {
+            ("s", "A"): {"case": "implicit", "needs_attention": True, "from_event": 5},
+            ("s", "B"): {"case": "clean", "needs_attention": False, "from_event": None},
+            ("s", "C"): {"case": "implicit", "needs_attention": True, "from_event": 5},
+        }
+        scores = {"A": [-6.0, -1.0], "B": [-5.0, -3.0], "C": [-2.0, -7.0]}
+        rows = [
+            {"scenario": "s", "agent": a, "event": 5 * (i + 1), "score": v}
+            for a, values in scores.items()
+            for i, v in enumerate(values)
+        ]
+        best = choose(sweep(rows, labels))
+        self.assertEqual(best["threshold"], -2.5)  # between B's top and C's top
+        self.assertEqual((best["alerted"], best["false"]), (1.0, 0.0))
+        self.assertEqual(best["recall"], 1.0)  # C's -2.0 is at event 5, its onset
+
     def test_unknown_reply_format_is_rejected(self):
         with self.assertRaises(ValueError):
             check(FakeStream(), "A", "t", reply_format="json")

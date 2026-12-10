@@ -129,6 +129,22 @@ class StreamTest(unittest.TestCase):
         if len(short) == 3:  # cut off by the limit: the prompt, then 2 tokens fed back
             self.assertEqual(len(fed), 3)
 
+    def test_word_scores_are_the_next_token_scores_and_leave_the_cache(self):
+        stream = self.stream(window=200)
+        stream.feed("[A] step\n")
+        core = stream._core
+        before = (list(core.token_indices), core.seen)
+        scores = stream.word_scores("Status?", ["WORKING", "STUCK"])
+        self.assertEqual((list(core.token_indices), core.seen), before)
+        # The same pass by hand: the prompt, the closing frame, then the scores.
+        ids = stream._encode("Status?") + stream._encode(stream._closing, frame=True)
+        with core.temporary():
+            logp = torch.log_softmax(core.append_ids(ids).reshape(-1).float(), dim=-1)
+        for word, value in scores.items():
+            self.assertAlmostEqual(value, float(logp[chars(word)[0]]), places=4)
+        with self.assertRaisesRegex(ValueError, "different tokens"):
+            stream.word_scores("Status?", ["STUCK", "SLOW"])
+
     def test_cache_holds_the_sinks_and_the_window(self):
         stream = self.stream()
         stream.feed("x" * 100)

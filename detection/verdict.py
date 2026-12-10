@@ -34,4 +34,7 @@ class Verdict:
     raw_reply: str = ""
     """The reply as generated; empty for the rule-based detectors."""
     status: str = ""
-    """One of STATUSES in the status reply format; empty otherwise."""
+    """One of STATUSES in the status reply formats; empty otherwise."""
+    score: float | None = None
+    """status_score format: how much the model favours a needs-attention status
+    over the others (a difference of log probabilities). None otherwise."""

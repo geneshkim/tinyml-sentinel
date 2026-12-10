@@ -8,6 +8,7 @@ inside ``StreamingQwen.temporary()``, so nothing from a check stays in the cache
 
 import re
 import time
+from collections.abc import Sequence
 from typing import Any
 
 import torch
@@ -156,6 +157,26 @@ class Stream:
         capped = len(reply) == max_new_tokens
         self._query_tokens += len(ids) + len(reply) - (1 if capped and reply else 0)
         return str(self._tokenizer.decode(reply, skip_special_tokens=True))
+
+    def word_scores(self, prompt: str, words: Sequence[str]) -> dict[str, float]:
+        """Log probability that the reply to `prompt` starts with each word.
+
+        One forward pass over the prompt and nothing generated, so it costs
+        less than the shortest query. Like a query, it leaves the cache as it was.
+        """
+        first = {w: self._tokenizer.encode(w, add_special_tokens=False)[0] for w in words}
+        if len(set(first.values())) != len(first):
+            # Two words with one first token would share a score.
+            raise ValueError(f"{list(words)} must start with different tokens")
+        ids = self._encode(prompt) + self._encode(self._closing, frame=True)
+        start = self._clock()
+        with self._core.temporary():
+            logits = self._core.append_ids(ids)
+            logp = torch.log_softmax(logits.reshape(-1).float(), dim=-1)
+            scores = {w: float(logp[token]) for w, token in first.items()}
+        self._query_seconds += self._clock() - start
+        self._query_tokens += len(ids)
+        return scores
 
     def stats(self) -> dict[str, Any]:
         stats: dict[str, Any] = {
