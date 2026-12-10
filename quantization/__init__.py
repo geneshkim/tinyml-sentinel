@@ -66,23 +66,38 @@ def load_model(config: Any, device: str | None = None) -> tuple[Any, Any]:
             ) from error
 
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+    awq = config.precision == "awq4"
+    kwargs: dict[str, Any] = {}
     dtype: Any
-    if config.precision == "awq4":
-        dtype = "auto"
-    elif device == "cpu":
-        # Half precision is slow or unsupported on CPU; this path is for smoke tests only.
+    if device == "cpu":
+        # Half precision is slow or unsupported on CPU, so the CPU path uses
+        # 32-bit floats. For AWQ the 4-bit weights are unpacked to the same 16
+        # values per group: the outputs match, the memory saving is lost. This
+        # path is for smoke tests and local checks, never for measurements.
         dtype = torch.float32
+        if awq:
+            from transformers.utils.quantization_config import CompressedTensorsConfig
+
+            kwargs["quantization_config"] = CompressedTensorsConfig(
+                run_compressed=False
+            )
+    elif awq:
+        dtype = "auto"
     else:
         dtype = torch.float16
 
     tokenizer = AutoTokenizer.from_pretrained(source)
     try:
         model = AutoModelForCausalLM.from_pretrained(
-            source, dtype=dtype, device_map=device
+            source, dtype=dtype, device_map=device, **kwargs
         )
     except TypeError:  # older transformers name the argument torch_dtype
         model = AutoModelForCausalLM.from_pretrained(
-            source, torch_dtype=dtype, device_map=device
+            source, torch_dtype=dtype, device_map=device, **kwargs
         )
+    if kwargs:
+        from compressed_tensors.quantization import disable_quantization
+
+        model.apply(disable_quantization)
     model.eval()
     return model, tokenizer

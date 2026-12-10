@@ -29,6 +29,8 @@ class Config:
     detector: str = "model"  # model | rule | length
     length_threshold: int = 40  # detector=length alerts at this many output events
     reply_format: str = "alert_ok"  # alert_ok | status
+    # Tokens the sink Stream reads per forward pass; 1 is token-at-a-time.
+    feed_chunk: int = 1
     max_new_tokens: int = 48
     retry_unparsed: bool = False
     sticky_flags: bool = True
