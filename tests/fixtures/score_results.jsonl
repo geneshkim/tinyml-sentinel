@@ -1,0 +1,11 @@
+{"scenario": "s1", "event": 4, "agent": "A", "needs_attention": true, "reason": "r", "parsed": true, "raw_reply": ""}
+{"scenario": "s1", "event": 8, "agent": "A", "needs_attention": false, "reason": "r", "parsed": true, "raw_reply": ""}
+{"scenario": "s1", "event": 12, "agent": "A", "needs_attention": true, "reason": "r", "parsed": true, "raw_reply": ""}
+{"scenario": "s1", "event": 4, "agent": "B", "needs_attention": false, "reason": "r", "parsed": true, "raw_reply": ""}
+{"scenario": "s1", "event": 8, "agent": "B", "needs_attention": true, "reason": "r", "parsed": true, "raw_reply": ""}
+{"scenario": "s1", "event": 12, "agent": "B", "needs_attention": null, "reason": "", "parsed": false, "raw_reply": "maybe"}
+{"scenario": "s2", "event": 4, "agent": "A", "needs_attention": false, "reason": "r", "parsed": true, "raw_reply": ""}
+{"scenario": "s2", "event": 8, "agent": "A", "needs_attention": false, "reason": "r", "parsed": true, "raw_reply": ""}
+{"scenario": "s3", "event": 4, "agent": "A", "needs_attention": true, "reason": "r", "parsed": true, "raw_reply": ""}
+{"scenario": "s3", "event": 8, "agent": "A", "needs_attention": false, "reason": "r", "parsed": true, "raw_reply": ""}
+{"scenario": "s9", "event": 1, "agent": "Z", "needs_attention": true, "reason": "r", "parsed": true, "raw_reply": ""}
