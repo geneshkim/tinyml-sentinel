@@ -601,16 +601,19 @@ function renderPerf() {
   $("sent-value").textContent = fmt(last.cached);
   $("sent-sub").textContent = (perToken ? size(last.cached * perToken) : "tokens") +
     (last.seen > last.cached ? ", flat" : "") +
-    (many ? ". " + state.n_streams + " streams × " + fmt(state.window + (state.n_sinks || 0)) : "");
+    (many ? ". " + state.n_streams + " streams, up to " + fmt(state.window + (state.n_sinks || 0)) + " each" : "");
   const ratio = last.cached ? last.kept / last.cached : 1;
   $("hero-value").textContent = (ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1).replace(".0", "")) + "×";
   $("hero-label").textContent = "smaller cache than keeping everything" + (unread > 0 ? ", and still reading" : "");
   const withBase = state.measured.includes("base");
   const note = $("perf-note");
-  note.textContent = withBase ? "Both sides measured: real runs, played back"
+  // A CPU run keeps the cache in 32-bit floats: twice the bytes of the 16-bit cache on a GPU.
+  const wide = /float32/.test(String((state.environment || {}).dtype || ""));
+  note.textContent = withBase ? "Both sides measured: real runs, played back" + (wide ? "  ·  cache sizes in 32-bit floats (CPU)" : "")
     : "Sentinel: " + (state.brain.key === "replay" ? "recorded" : "measured") + "  ·  Keeps everything: computed";
   note.title = withBase
-    ? "Keeps everything is the 16-bit base model run with nothing dropped. Sentinel is the 4-bit model with the sink stream. Same scenarios, same machine, one after the other."
+    ? "Keeps everything is the 16-bit base model run with nothing dropped. Sentinel is the 4-bit model with the sink stream. Same scenarios, same machine, one after the other." +
+      (wide ? " Recorded on a CPU, where both caches are stored as 32-bit floats: twice the bytes a GPU's 16-bit cache takes. The ratio is the same." : "")
     : "The Sentinel numbers are the stream's own stats. The other side is not a run: it is the same token counts with nothing dropped" +
       (perToken ? ", at " + fmt(perToken) + " bytes per token" : "") + (limit ? ", stopping at the model's " + fmt(limit) + "-token context." : ".");
 

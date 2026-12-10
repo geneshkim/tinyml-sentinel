@@ -10,7 +10,7 @@
 // things added to the page are a drawn mouse pointer and a caption band.
 
 import { spawn } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -19,6 +19,10 @@ const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/M
 const WIDTH = 1280, HEIGHT = 800, SCALE = 2, BAND = 48, PORT = 9333, MAX_FPS = 20;
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
+// `out` is emptied first, so refuse a folder that does not look like an earlier recording.
+if (existsSync(out) && readdirSync(out).some((name) => name !== "chrome-profile" && !/^\d+\.jpg$|\.json$/.test(name))) {
+  throw new Error(`${out} holds other files; pass an empty folder.`);
+}
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 const profile = join(out, "chrome-profile");

@@ -1,9 +1,9 @@
 """Run the model on chosen dev scenarios, once per config, on this machine.
 
     .venv/bin/python demo/run_models.py --out results/<name> [--configs ...] [--scenarios ...]
-    .venv/bin/python demo/run_models.py --out results/<name> --dataset data/out/test_own
+    .venv/bin/python demo/run_models.py --out results/<name> --dataset data/out/dev_own
     .venv/bin/python demo/run_models.py --out results/<name> --probe status_score \
-        --dataset data/out/dev data/out/test_own --scenarios <id> <id> ...
+        --dataset data/out/dev data/out/dev_own --scenarios <id> <id> ...
 
 --probe says how the model is asked:
     written        the config's own format: the model writes ALERT or OK (default)
@@ -40,18 +40,17 @@ CONFIGS = ("fp16_full", "fp16_sink", "awq_sink")
 # Thresholds for --probe status_score, one per model. See demo/README.md for
 # where they come from and what they do not cover.
 THRESHOLDS = {"fp16": -4.5, "awq4": -3.1}
-# The demo's four runs, the same as make_replay.TOGETHER. Not imported from
-# there: make_replay puts this checkout's detection/ first on the path, and the
-# model path has to import everything from one version of the code.
+# The demo's four runs, the same as make_replay.TOGETHER (a test checks that).
 DEMO_RUNS = (
     "nebius_clean_0044",
-    "rootse_Dorthu--openapi3-57_d0efb5",
-    "nebius_clean_0053",
+    "own_e4_1",
+    "own_r2_1",
     "rootse_ansible--ansible-6cc97447aac5816_4376d3",
 )
+DEMO_DATASETS = [DATASET, "data/out/dev_own"]  # where those four are
 
 
-def git_show(path: str) -> str:
+def read_text(path: str) -> str:
     with open(os.path.join(ROOT, path), encoding="utf-8") as f:
         return f.read()
 
@@ -59,13 +58,13 @@ def git_show(path: str) -> str:
 def write_dataset(folder: str, sources: list[str], scenarios: list[str] | None) -> None:
     """Put the chosen scenarios and their labels in `folder`, as the runner reads them.
 
-    `sources` are dataset paths on the data branch; a scenario is taken from the
+    `sources` are dataset folders; a scenario is taken from the
     first that has it. With no `scenarios`, every run of every source.
     """
     labels: dict[str, list[dict]] = {}  # scenario -> its label rows
     home: dict[str, str] = {}  # scenario -> the source it is in
     for source in sources:
-        for line in git_show(f"{source}/labels.jsonl").splitlines():
+        for line in read_text(f"{source}/labels.jsonl").splitlines():
             if line.strip():
                 row = json.loads(line)
                 if home.setdefault(row["scenario"], source) == source:
@@ -78,7 +77,7 @@ def write_dataset(folder: str, sources: list[str], scenarios: list[str] | None) 
                 raise SystemExit(f"{scenario} is in none of {sources}")
             path = os.path.join(folder, "scenarios", scenario + ".jsonl")
             with open(path, "w", encoding="utf-8") as f:
-                f.write(git_show(f"{home[scenario]}/scenarios/{scenario}.jsonl"))
+                f.write(read_text(f"{home[scenario]}/scenarios/{scenario}.jsonl"))
             for row in labels[scenario]:
                 out.write(json.dumps(row) + "\n")
 
@@ -105,7 +104,7 @@ def main() -> int:
     parser.add_argument("--out", required=True, help="results folder")
     parser.add_argument("--configs", nargs="+", default=list(CONFIGS), choices=CONFIGS)
     parser.add_argument("--dataset", nargs="+", default=[DATASET],
-                        help="dataset paths on the data branch; a scenario is taken from the first that has it")
+                        help="dataset folders; a scenario is taken from the first that has it")
     parser.add_argument("--probe", choices=("written", "status_score"), default="written")
     parser.add_argument("--threshold", type=float, help="status_score: one threshold for every config")
     parser.add_argument(
@@ -116,9 +115,7 @@ def main() -> int:
     args = parser.parse_args()
 
     sys.path.insert(0, HERE)
-    from server import code_root
-
-    sys.path.insert(0, code_root(need_stream=True))
+    sys.path.insert(0, ROOT)
     import torch
     import transformers
     from full_stream import FullStream
@@ -128,7 +125,9 @@ def main() -> int:
     from streaming import Stream
 
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
-    scenarios = args.scenarios or (list(DEMO_RUNS) if args.dataset == [DATASET] else None)
+    scenarios = args.scenarios
+    if scenarios is None and args.dataset == [DATASET]:  # the default: the demo's four
+        scenarios, args.dataset = list(DEMO_RUNS), DEMO_DATASETS
     scored = args.probe == "status_score"
     if scored:
         from scored_stream import ScoredFullStream, ScoredStream

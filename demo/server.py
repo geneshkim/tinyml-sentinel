@@ -23,11 +23,6 @@ ROOT = os.path.dirname(HERE)
 MAX_BODY = 16 * 1024
 
 
-def code_root(need_stream: bool) -> str:
-    """Return the folder to import detection, runner, streaming and quantization from."""
-    return ROOT
-
-
 def read_jsonl(path: str) -> list[dict[str, Any]]:
     with open(path, encoding="utf-8") as f:
         return [json.loads(line) for line in f if line.strip()]
@@ -161,7 +156,7 @@ def model_show(args: argparse.Namespace, root: str) -> Any:
 
 def build_engine(args: argparse.Namespace) -> Any:
     """Collect everything the demo can play. The first show is the one it opens on."""
-    root = code_root(need_stream=args.brain in ("model", "dry"))
+    root = ROOT
     sys.path.insert(0, root)
     sys.path.insert(0, HERE)
     from engine import Engine, RulesBrain

@@ -33,9 +33,7 @@ def main() -> None:
     args = parser.parse_args()
 
     sys.path.insert(0, HERE)
-    from server import code_root
-
-    sys.path.insert(0, code_root(need_stream=True))
+    sys.path.insert(0, ROOT)
     import torch
     from detection.prompts import build_context_prompt, build_status_prompt, format_event
     from quantization import load_model

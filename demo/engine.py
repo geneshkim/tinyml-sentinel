@@ -128,7 +128,7 @@ class ReplayBrain:
 
     def __init__(self, recording: dict[str, Any]) -> None:
         meta = recording["meta"]
-        self.label = f"Replay: {meta['label']}"
+        self.label = f"Replay: {meta.get('label', 'a recorded run')}"
         self.detail = (
             f"Recorded {meta['made']} on {meta.get('device', 'an unknown device')}. "
             "Verdicts, cache sizes and probe times are the model's own, played back."
@@ -658,7 +658,9 @@ class Engine:
 
     def _save_recording(self) -> None:
         """Save a finished model run so it can be replayed. Called under the lock."""
-        if self.brain.key != "model" or not self._record_dir or self._injected:
+        # Only a real model run is worth replaying: a dry run has no record_meta.
+        recordable = self.brain.key == "model" and self.show.record_meta
+        if not recordable or not self._record_dir or self._injected:
             return
         os.makedirs(self._record_dir, exist_ok=True)
         path = os.path.join(self._record_dir, time.strftime(f"{self.show.id}_%Y%m%d_%H%M%S.json"))

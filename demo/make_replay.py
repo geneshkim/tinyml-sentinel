@@ -4,7 +4,8 @@
     python3 demo/make_replay.py <scenario id> ...    # other dev runs, one replay each
 
 Reads, for each scenario:
-  the events and label from data/out/dev (or data/out/test_own for the own_ runs);
+  the events and label from data/out/dev (or, for the own_ runs, data/out/dev_own
+  or data/out/test_own);
   the model's verdicts from results/<run>/awq_sink.jsonl;
   the Stream's stats at every check from results/<run>/awq_sink.stats.jsonl;
   and, when the run has them, the same two files for fp16_full (the base model
@@ -23,10 +24,10 @@ Nothing here is made up. Four things are arranged, and each is stated here:
    Each keeps its own stream, verdicts and timings, exactly as recorded. Only
    the order their events are shown in is chosen here: each agent's events are
    spaced evenly over the replay, so the four finish together.
-4. On that board a run of under 20 events (the two test_own runs) is shown in
+3. On that board a run of under 20 events (the two own runs) is shown in
    the first 45% of the replay, not spread over all of it, so its result is on
    the board while the long runs are still going.
-3. Every run was recorded alone, as agent A. On the four-agent board the
+4. Every run was recorded alone, as agent A. On the four-agent board the
    runs are agents A to D, so "Agent A" in a model reply is shown with the
    board's letter. `raw_reply` keeps the reply as the model wrote it.
 """
@@ -43,7 +44,8 @@ sys.path.insert(0, ROOT)
 from detection.prompts import format_event  # noqa: E402
 
 DATASET = "data/out/dev"
-OWN = "data/out/test_own"  # the short runs where the agent asks, or fixes its own problem
+# The short own runs, where the agent asks or fixes its own problem: tuning half, then reporting half.
+OWN = ("data/out/dev_own", "data/out/test_own")
 # Newest first: (folder, date made). A scenario is taken from the first that has it.
 RUNS = [
     ("results/demo_status_2026-12-08", "2026-12-08"),  # the scored status probe
@@ -68,13 +70,13 @@ SINGLE = {
     ),
     CLEAN: (
         "One agent: a clean run, 22,000 tokens",
-        "A run with no problem in it. The model never raises a flag.",
+        "A run with no problem in it. At the current threshold the model flags it at every probe: a false alarm.",
     ),
 }
 
-# The four-agent board: two long dev runs and two of the short test_own runs.
+# The four-agent board: two long dev runs and two of the short own runs (dev_own).
 # A is a solved run, D the longest run (it outgrows the model's context). B is
-# the first test_own run where the agent stops and asks a person, C the first
+# the first own run where the agent stops and asks a person, C the first
 # where it hits a problem and fixes it itself.
 TOGETHER_ID = "four_recorded_agents"
 TOGETHER_TITLE = "Four agents: recorded model runs"
@@ -88,18 +90,19 @@ TOGETHER = [CLEAN, "own_e4_1", "own_r2_1", LONG]
 SHORT_RUN, SHORT_SPAN = 20, 0.45
 
 
-def git_jsonl(path):
-    with open(os.path.join(ROOT, path), encoding="utf-8") as f:
-        return [json.loads(line) for line in f if line.strip()]
-
-
 def read_jsonl(path):
     with open(os.path.join(ROOT, path), encoding="utf-8") as f:
         return [json.loads(line) for line in f if line.strip()]
 
 
 def dataset_of(scenario):
-    return OWN if scenario.startswith("own_") else DATASET
+    """The dataset folder that holds a scenario."""
+    if not scenario.startswith("own_"):
+        return DATASET
+    for folder in OWN:
+        if os.path.exists(os.path.join(ROOT, folder, "scenarios", scenario + ".jsonl")):
+            return folder
+    raise SystemExit(f"{scenario} is in none of {OWN}")
 
 
 def spread_tokens(events, checkpoints):
@@ -182,8 +185,8 @@ def load_run(scenario, agent="A"):
         raise SystemExit(f"No recorded {CONFIG} results for {scenario} in {[r for r, _ in RUNS]}")
     run, made, (results, stats, summary) = found
     dataset = dataset_of(scenario)
-    events = git_jsonl(f"{dataset}/scenarios/{scenario}.jsonl")
-    label = next(r for r in git_jsonl(f"{dataset}/labels.jsonl") if r["scenario"] == scenario)
+    events = read_jsonl(f"{dataset}/scenarios/{scenario}.jsonl")
+    label = next(r for r in read_jsonl(f"{dataset}/labels.jsonl") if r["scenario"] == scenario)
     recorded_as = label["agent"]
 
     def told(text):
