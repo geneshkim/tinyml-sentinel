@@ -109,6 +109,7 @@ def run_scenario(
                     tasks.get(checked, ""),
                     config.max_new_tokens,
                     config.retry_unparsed,
+                    config.reply_format,
                 )
             status.update(checked, verdict, event["i"])
             parsed = verdict.outcome != UNPARSED
@@ -121,6 +122,7 @@ def run_scenario(
                     "reason": verdict.reason,
                     "parsed": parsed,
                     "raw_reply": verdict.raw_reply,
+                    "status": verdict.status,
                 }
             )
 

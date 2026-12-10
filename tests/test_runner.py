@@ -88,8 +88,9 @@ class RunnerTest(unittest.TestCase):
             [(r["event"], r["agent"], r["needs_attention"]) for r in rows],
             [(5, "A", True), (5, "B", False), (7, "B", False), (10, "A", True)],
         )
+        self.assertEqual([r["status"] for r in rows], ["", "", "", ""])
         self.assertEqual(
-            set(rows[0]),
+            set(rows[0]) - {"status"},
             {
                 "scenario",
                 "event",
@@ -165,6 +166,31 @@ class RunnerTest(unittest.TestCase):
         run(self.config("rule_based.json"))
         self.assertFalse(
             os.path.exists(os.path.join(self.tmp.name, "rule_based.stats.jsonl"))
+        )
+
+    def test_status_format_writes_the_status_to_each_row(self):
+        def reply(context, prompt):
+            if "In one sentence" in prompt:
+                return "The same test keeps failing."
+            stuck = "Agent A's task" in prompt and context.count("[A] 1 failed") >= 2
+            return "STUCK" if stuck else "WORKING"
+
+        run(
+            self.config("status.json"),
+            stream_factory=lambda: FakeStream(reply_fn=reply),
+        )
+        rows = read_jsonl(os.path.join(self.tmp.name, "status.jsonl"))
+        self.assertEqual(
+            [
+                (r["agent"], r["status"], r["needs_attention"], r["reason"])
+                for r in rows
+            ],
+            [
+                ("A", "stuck", True, "The same test keeps failing."),
+                ("B", "working", False, ""),
+                ("B", "working", False, ""),
+                ("A", "stuck", True, "The same test keeps failing."),
+            ],
         )
 
     def test_rule_detector_needs_no_stream(self):

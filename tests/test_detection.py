@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 from detection.check import check
-from detection.parse import parse_reply
+from detection.parse import parse_reply, parse_status
 from detection.prompts import build_check_prompt, format_event
 from detection.rules import length_check, rule_check
 from detection.score import score
@@ -82,7 +82,68 @@ class ParseTest(unittest.TestCase):
                 )
 
 
+class ParseStatusTest(unittest.TestCase):
+    def test_one_status_word_alone_on_the_first_line(self):
+        cases = {
+            "WORKING": ("working", NO_ALERT),
+            "done.": ("done", NO_ALERT),
+            "  ASKING \n": ("asking", ALERT),
+            "STUCK\nIt keeps failing.": ("stuck", ALERT),
+        }
+        for raw, (status, outcome) in cases.items():
+            with self.subTest(raw=raw):
+                verdict = parse_status(raw)
+                self.assertEqual(
+                    (
+                        verdict.status,
+                        verdict.outcome,
+                        verdict.reason,
+                        verdict.raw_reply,
+                    ),
+                    (status, outcome, "", raw),
+                )
+
+    def test_a_word_followed_by_a_sentence_is_unparsed(self):
+        for raw in (
+            "",
+            "WORKING. The agent needs help.",
+            "OK",
+            "STUCK or DONE",
+            "The agent is stuck",
+            "**STUCK**",
+            "WORKING, mostly",
+        ):
+            with self.subTest(raw=raw):
+                verdict = parse_status(raw)
+                self.assertEqual((verdict.outcome, verdict.status), (UNPARSED, ""))
+
+
 class CheckTest(unittest.TestCase):
+    def test_status_format_asks_for_context_only_when_attention_is_needed(self):
+        def reply(_, prompt):
+            if "In one sentence" in prompt:
+                return "The upload test fails\nthe same way each time."
+            return "STUCK" if "Agent A's task" in prompt else "WORKING"
+
+        stream = FakeStream(reply_fn=reply)
+        stuck = check(stream, "A", "Fix the test.", reply_format="status")
+        self.assertEqual(
+            (stuck.outcome, stuck.status, stuck.reason, stuck.raw_reply),
+            (ALERT, "stuck", "The upload test fails the same way each time.", "STUCK"),
+        )
+        self.assertEqual(len(stream.prompts), 2)
+        working = check(stream, "B", "Add a flag.", reply_format="status")
+        self.assertEqual(
+            (working.outcome, working.status, working.reason), (NO_ALERT, "working", "")
+        )
+        self.assertEqual(len(stream.prompts), 3)
+        check(stream, "A", "Fix the test.", reply_format="status", with_context=False)
+        self.assertEqual(len(stream.prompts), 4)
+
+    def test_unknown_reply_format_is_rejected(self):
+        with self.assertRaises(ValueError):
+            check(FakeStream(), "A", "t", reply_format="json")
+
     def test_check_queries_with_the_agent_prompt(self):
         stream = FakeStream(reply="ALERT\nStuck on one test.")
         verdict = check(stream, "A", "Fix the test.")

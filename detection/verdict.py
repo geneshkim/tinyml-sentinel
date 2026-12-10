@@ -15,12 +15,23 @@ UNPARSED: Outcome = "unparsed"
 """The reply did not match the expected format. Never treated as a no-alert."""
 
 
+Status = Literal["working", "asking", "stuck", "done"]
+
+STATUSES: tuple[Status, ...] = ("working", "asking", "stuck", "done")
+"""What the status reply format lets the model say about an agent."""
+
+ATTENTION_STATUSES: frozenset[str] = frozenset({"asking", "stuck"})
+"""The statuses that mean a person should step in. Only this split is scored."""
+
+
 @dataclass(frozen=True)
 class Verdict:
     """The outcome of one check of one agent."""
 
     outcome: Outcome
     reason: str = ""
-    """One sentence; empty when unparsed."""
+    """One sentence of context, shown but not scored. May be empty."""
     raw_reply: str = ""
     """The reply as generated; empty for the rule-based detectors."""
+    status: str = ""
+    """One of STATUSES in the status reply format; empty otherwise."""

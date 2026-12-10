@@ -28,6 +28,7 @@ class Config:
     # Detection and runner settings
     detector: str = "model"  # model | rule | length
     length_threshold: int = 40  # detector=length alerts at this many output events
+    reply_format: str = "alert_ok"  # alert_ok | status
     max_new_tokens: int = 48
     retry_unparsed: bool = False
     sticky_flags: bool = True
@@ -43,6 +44,7 @@ _CHOICES: dict[str, tuple[str, ...]] = {
     "precision": ("fp16", "awq4"),
     "cache_mode": ("full", "sink", "reread"),
     "detector": ("model", "rule", "length"),
+    "reply_format": ("alert_ok", "status"),
 }
 
 

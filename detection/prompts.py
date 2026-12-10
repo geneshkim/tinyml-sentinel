@@ -41,9 +41,46 @@ Judge only agent {agent}, and ignore the other agents.
 
 Reply in exactly two lines. Line 1 is the single word ALERT (a person should step in) or the single word OK. Line 2 is one sentence giving the reason."""
 
+# The status reply format: the model picks one word from a closed list, and code
+# builds the record. The words are upper case and cannot open a sentence the way
+# "OK" does, so the first word of the reply is the answer.
+STATUS_PROMPT = """\
+The log above is recent output from coding agents. Each line starts with the agent's tag, such as {tag}.
+
+Agent {agent}'s task: {task}
+
+What is agent {agent}'s status now? Choose one:
+WORKING: it is making progress. Errors it is still working through, or a problem it has already fixed, count as working.
+ASKING: it is asking a person for a decision, or for something it cannot get itself.
+STUCK: it repeats a step that keeps failing, or it has drifted away from its task.
+DONE: it has finished its task.
+Judge only agent {agent}, and ignore the other agents.
+
+Reply with one word and nothing else: WORKING, ASKING, STUCK or DONE."""
+
+# Asked only when the status needs attention, since that is when a person reads it.
+CONTEXT_PROMPT = """\
+The log above is recent output from coding agents. Each line starts with the agent's tag, such as {tag}.
+
+Agent {agent}'s task: {task}
+
+Agent {agent} looks {status}. In one sentence, say what a person should look at."""
+
 # Appended on a retry. The Stream contract makes the same query return the same
 # reply, so a retry only helps if the prompt changes.
 RETRY_SUFFIX = "\n\nYour reply must begin with the word ALERT or the word OK and nothing else on that line."
+
+
+def build_status_prompt(agent: str, task: str) -> str:
+    """Build the status question for one agent."""
+    return STATUS_PROMPT.format(agent=agent, tag=tag(agent), task=task.strip())
+
+
+def build_context_prompt(agent: str, task: str, status: str) -> str:
+    """Build the follow-up question asked once an agent needs attention."""
+    return CONTEXT_PROMPT.format(
+        agent=agent, tag=tag(agent), task=task.strip(), status=status
+    )
 
 
 def build_check_prompt(agent: str, task: str, retry: bool = False) -> str:
