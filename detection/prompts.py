@@ -2,6 +2,8 @@
 the tag style used in the stream and the wording of the question must match.
 """
 
+import hashlib
+
 from detection.types import Event
 
 PROMPT_VERSION = "v1"
@@ -69,6 +71,18 @@ Agent {agent} looks {status}. In one sentence, say what a person should look at.
 # Appended on a retry. The Stream contract makes the same query return the same
 # reply, so a retry only helps if the prompt changes.
 RETRY_SUFFIX = "\n\nYour reply must begin with the word ALERT or the word OK and nothing else on that line."
+
+
+def prompt_fingerprint() -> str:
+    """Return a short id that changes whenever a prompt template changes.
+
+    The runner stores it with a run's progress and summary, so results made
+    with different prompt wording are never resumed into one file.
+    """
+    text = "\x00".join(
+        (PROMPT_VERSION, CHECK_PROMPT, STATUS_PROMPT, CONTEXT_PROMPT, RETRY_SUFFIX)
+    )
+    return f"{PROMPT_VERSION}-{hashlib.sha256(text.encode()).hexdigest()[:12]}"
 
 
 def build_status_prompt(agent: str, task: str) -> str:

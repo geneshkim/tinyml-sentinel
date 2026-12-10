@@ -6,7 +6,7 @@ An experiment file holds only the fields it changes. Everything else comes from
 
 import json
 import os
-from dataclasses import asdict, dataclass, fields
+from dataclasses import MISSING, asdict, dataclass, fields
 from typing import Any
 
 
@@ -29,6 +29,8 @@ class Config:
     detector: str = "model"  # model | rule | length
     length_threshold: int = 40  # detector=length alerts at this many output events
     reply_format: str = "alert_ok"  # alert_ok | status
+    # reply_format=status: ask for a sentence of context when the status needs attention
+    with_context: bool = True
     max_new_tokens: int = 48
     retry_unparsed: bool = False
     sticky_flags: bool = True
@@ -75,6 +77,10 @@ def load_config(path: str, **overrides: Any) -> Config:
     unknown = sorted(set(values) - known)
     if unknown:
         raise ValueError(f"{path}: unknown config field(s) {unknown}")
+    required = {f.name for f in fields(Config) if f.default is MISSING}
+    missing = sorted(required - set(values))
+    if missing:
+        raise ValueError(f"{path}: missing config field(s) {missing}")
     config = Config(**values)
     for field, choices in _CHOICES.items():
         if getattr(config, field) not in choices:

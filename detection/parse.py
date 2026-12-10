@@ -16,11 +16,13 @@ from detection.verdict import (
     Verdict,
 )
 
-# Tolerates case, markdown emphasis and a reason on the same line after a
-# separator ("ALERT: ..."). A word straight after the keyword ("ALERT or OK",
-# "OKAY") does not match, so an echo of the instructions stays unparsed.
+# The first line must be the keyword alone ("OK", "ok.", "**ALERT**") or the
+# keyword, a colon and the reason ("ALERT: ..."). Anything else is unparsed:
+# "OK, the agent is stuck", "OK - wait" and "OK. It needs help" use the word to
+# open a sentence, and the sentence may say the opposite. So does an echo of the
+# instructions ("ALERT or OK") and a longer word ("OKAY").
 _FIRST_LINE = re.compile(
-    r"^[\s*_`\"'#>]*(ALERT|OK)[*_`\"']*\s*(?:[:.,;\-–—]+\s*(.*))?$", re.IGNORECASE
+    r"^[\s*_`\"'#>]*(ALERT|OK)[*_`\"']*\s*(?:\.|:\s*(.*))?$", re.IGNORECASE
 )
 
 

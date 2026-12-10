@@ -27,7 +27,7 @@ python -m detection.score results/default.jsonl data/out/dev/labels.jsonl   # me
 python -m detection.score results/default.jsonl data/out/dev/labels.jsonl --meta data/out/dev/meta.jsonl   # plus a split by agent model
 ```
 
-A run writes `results/<config>.jsonl` (one line per check, SDD 3.1.3), `<config>.summary.json` and `<config>.progress.json`. A model run also writes `<config>.stats.jsonl`, with the Stream's `stats()` at every event that had a check, so memory can be plotted against stream length (Q1). A rerun resumes after the last finished scenario. After changing any setting, pass `--fresh`; the runner refuses to mix results from different settings.
+A run writes `results/<config>.jsonl` (one line per check, SDD 3.1.3), `<config>.summary.json` and `<config>.progress.json`. A model run also writes `<config>.stats.jsonl`, with the Stream's `stats()` at every event that had a check, so memory can be plotted against stream length (Q1). A rerun resumes after the last finished scenario. After changing any setting or the wording of a prompt, pass `--fresh`; the runner refuses to mix results from different settings, and a model run also stores a fingerprint of the prompt templates (`prompts` in the summary) and refuses a different one. A `--fake` dry run writes `<config>.fake.*`, so a real run never resumes from it.
 
 ## Code style
 
@@ -61,7 +61,12 @@ One JSON file per row of the results table (SDD Section 8). Each file holds only
 | `n_sinks`, `window` | 4, 2048 | |
 | `check_every` | 5 | See open decisions |
 | `dataset` | `data/out/test_real` | `--dataset` overrides it |
-| `detector` | `model` | `rule` runs the keyword baseline with no model |
+| `detector` | `model` | `rule` runs the keyword baseline with no model; `length` is the control that alerts at `length_threshold` (40) output events and reads no text |
+| `reply_format` | `alert_ok` | `status` asks for one status word (WORKING, ASKING, STUCK, DONE) |
+| `with_context` | `true` | With `reply_format: status`, a second query asks for a sentence of context when the status needs attention |
+| `max_new_tokens` | 48 | Length limit for the sentence of reason or context |
+| `retry_unparsed`, `max_unparsed_rate` | `false`, none | See open decisions |
+| `sticky_flags` | `true` | A raised flag stays up until a person clears it |
 
 ## Open decisions (SDD 7.1, 7.2) and the defaults in the code
 
@@ -69,8 +74,8 @@ Each one is a setting, so none needs a code change. They should be fixed before 
 
 | Decision | Default | Where |
 |---|---|---|
-| Reply format | First line `ALERT` or `OK`, then one sentence. Case, `**bold**` and `ALERT: reason` on one line are accepted. Anything else is unparsed. | `detection/parse.py` |
-| Scoring unit | Precision and false-positive rate per check; recall and delay per agent. The other unit is reported next to each. | `detection/score.py` |
+| Reply format | First line `ALERT` or `OK`, then one sentence. Case, `**bold**`, one trailing full stop and `ALERT: reason` on one line are accepted. Anything else is unparsed, including `OK, ...`, `OK - ...` and `OK. ...`: there the word opens a sentence that may say the opposite. | `detection/parse.py` |
+| Scoring unit | Precision and false-positive rate per check; recall and delay per agent. The other unit is reported next to each. Recall counts every labelled needs-attention agent of a scenario the run reached, so an agent that was never checked is a miss. `alerted_rate_per_agent` ignores the onset: the share of needs-attention agents alerted at any time, to compare with `false_positive_rate_per_agent`. | `detection/score.py` |
 | Unparsed retry | Off. A retry sends a stricter prompt, because the same query returns the same reply. | `retry_unparsed` |
 | Unparsed rate that invalidates a run | None | `max_unparsed_rate` |
 | Check interval | 5 events. Events are capped at about 375 tokens, so a 2,048-token window holds about 5; a longer interval lets events leave the window unchecked. | `check_every` |

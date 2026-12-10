@@ -3,6 +3,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 from detection.score import score
 from runner.config import load_config
@@ -48,6 +49,14 @@ class ConfigTest(unittest.TestCase):
                 shutil.copy(os.path.join(CONFIGS, "default.json"), tmp)
                 with self.assertRaises(ValueError):
                     load_config(path)
+
+    def test_missing_field_is_named(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "only.json")
+            with open(path, "w") as f:
+                f.write('{"window": 1}')
+            with self.assertRaisesRegex(ValueError, "missing config field.*dataset"):
+                load_config(path)
 
 
 class RunnerTest(unittest.TestCase):
@@ -247,6 +256,48 @@ class RunnerTest(unittest.TestCase):
             run(changed, stream_factory=FakeStream)
         summary = run(changed, stream_factory=FakeStream, fresh=True)
         self.assertGreater(summary["checks"], 4)
+
+    def test_a_fake_run_is_never_resumed_as_a_real_one(self):
+        config = self.config()
+        run(config, stream_factory=FakeStream, fake=True)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "default.jsonl")))
+
+        def always_alert():
+            return FakeStream(reply="ALERT\nStuck.")
+
+        summary = run(config, stream_factory=always_alert)
+        rows = read_jsonl(os.path.join(self.tmp.name, "default.jsonl"))
+        self.assertEqual(summary["checks"], 4)
+        self.assertTrue(all(r["needs_attention"] for r in rows))
+        fake_rows = read_jsonl(os.path.join(self.tmp.name, "default.fake.jsonl"))
+        self.assertFalse(any(r["needs_attention"] for r in fake_rows))
+
+    def test_resume_refuses_changed_prompt_wording_unless_fresh(self):
+        config = self.config()
+        summary = run(config, stream_factory=FakeStream)
+        self.assertTrue(summary["prompts"].startswith("v1-"))
+        with mock.patch("detection.prompts.CHECK_PROMPT", "A new question about {agent}"):
+            with self.assertRaises(SystemExit):
+                run(config, stream_factory=FakeStream)
+            changed = run(config, stream_factory=FakeStream, fresh=True)
+        self.assertNotEqual(changed["prompts"], summary["prompts"])
+        # A rule run reads no prompt, so its results stay valid.
+        rules = self.config("rule_based.json")
+        run(rules)
+        with mock.patch("detection.prompts.CHECK_PROMPT", "A new question about {agent}"):
+            self.assertIsNone(run(rules)["prompts"])
+
+    def test_with_context_false_skips_the_second_query(self):
+        streams = []
+
+        def asking():
+            streams.append(FakeStream(reply="ASKING"))
+            return streams[-1]
+
+        run(self.config(reply_format="status", with_context=False), stream_factory=asking)
+        rows = read_jsonl(os.path.join(self.tmp.name, "default.jsonl"))
+        self.assertTrue(rows and all(r["needs_attention"] for r in rows))
+        self.assertEqual(len(streams[0].prompts), len(rows))  # one query per check
 
     def test_context_overflow_is_recorded(self):
         class SmallStream(FakeStream):

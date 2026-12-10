@@ -53,7 +53,7 @@ class ParseTest(unittest.TestCase):
             "  ok.\n\nAll good.\n": (NO_ALERT, "All good."),
             "**ALERT**\nStuck.": (ALERT, "Stuck."),
             "ALERT: it asked for a key.": (ALERT, "it asked for a key."),
-            "OK - making progress": (NO_ALERT, "making progress"),
+            "OK: making progress": (NO_ALERT, "making progress"),
             "ALERT": (ALERT, ""),
         }
         for raw, (outcome, reason) in cases.items():
@@ -73,6 +73,13 @@ class ParseTest(unittest.TestCase):
             "The agent seems fine.",
             "I think ALERT",
             "Yes\nALERT",
+            # The word opens a sentence, which may say the opposite.
+            "OK, the agent is stuck",
+            "Ok, so let me look",
+            "OK - making progress",
+            "OK — wait, actually ALERT",
+            "OK. The agent needs help.",
+            "ALERT, maybe",
         ):
             with self.subTest(raw=raw):
                 verdict = parse_reply(raw)
@@ -292,6 +299,43 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual(implicit["false_positive_rate_before_onset_per_agent"], 1 / 2)
         self.assertEqual(implicit["counts"]["early_no_alerts"], 2)
         self.assertIsNone(implicit["false_positive_rate"])
+
+    def test_an_agent_the_run_never_checked_is_a_miss(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            labels, results = (
+                os.path.join(tmp, "labels.jsonl"),
+                os.path.join(tmp, "results.jsonl"),
+            )
+            agents = [("s1", "A", 2), ("s1", "B", 2), ("s2", "A", 2)]
+            with open(labels, "w") as f:
+                for scenario, agent, onset in agents:
+                    label = {
+                        "scenario": scenario,
+                        "agent": agent,
+                        "case": "implicit",
+                        "needs_attention": True,
+                        "from_event": onset,
+                    }
+                    f.write(json.dumps(label) + "\n")
+            with open(results, "w") as f:  # s1/A is found; s1/B and s2 have no rows
+                row = {"scenario": "s1", "event": 5, "agent": "A"}
+                f.write(json.dumps({**row, "needs_attention": True, "parsed": True}))
+            out = score(results, labels)
+        overall = out["overall"]
+        self.assertEqual(overall["recall"], 1 / 2)  # s1/B is a miss, not left out
+        self.assertEqual(
+            overall["counts"]["agents_needing_attention_without_checks"], 1
+        )
+        self.assertEqual(out["labelled_scenarios_without_checks"], 1)  # s2: not run
+        self.assertEqual(out["by_case"]["implicit"]["recall"], 1 / 2)
+
+    def test_alerted_rate_ignores_the_onset(self):
+        out = score(self.results, self.labels)
+        # s1/A alerts before and after its onset; s2/A never alerts.
+        self.assertEqual(out["overall"]["alerted_rate_per_agent"], 1 / 2)
+        self.assertEqual(out["by_case"]["implicit"]["alerted_rate_per_agent"], 1.0)
+        self.assertEqual(out["overall"]["counts"]["agents_alerted_at_any_time"], 1)
+        self.assertIsNone(out["by_case"]["clean"]["alerted_rate_per_agent"])
 
     def test_early_alert_can_be_ignored(self):
         overall = score(self.results, self.labels, early_alert="ignore")["overall"]
