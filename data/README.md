@@ -91,7 +91,7 @@ The calibration set was not rebuilt (Nora already used it); it keeps the old lay
 | implicit (RootSE) | true | The event of the expert-marked **earliest decisive error** step (step k → event k+1) |
 | resolved, clean | false | Absent |
 
-Known caveat: RootSE marks where the agent's reasoning first went wrong, which is often **before** anything visibly fails. Our working rule for "a person should step in" is the first event where the agent's attempt to recover has visibly failed. A hand-check of about 20 runs will measure the gap for the memo (see Still to do). Details are in `DESIGN_NOTES_4.2.1.md`.
+Known caveat: RootSE marks where the agent's reasoning first went wrong, which is often **before** anything visibly fails. Our working rule for "a person should step in" is the first event where the agent's attempt to recover has visibly failed. **Hand-check (Dec 9, all 18 dev runs, `handcheck.py`):** 6 of 18 failures are invisible in the log (tests pass, the agent submits confidently), which caps recall for any log-only monitor. In the other 12, a watcher would step in a median of 6 events after RootSE's mark (range −37 to +57). First pass by Claude, spot-checked by Moses on 6 runs. Details: `DESIGN_NOTES_4.2.1.md` and `handcheck/rootse_dev.csv`. Details are in `DESIGN_NOTES_4.2.1.md`.
 
 ## Caveats to keep in mind when reading results
 
@@ -112,7 +112,6 @@ No objections came in, so these defaults stand (details in `DESIGN_NOTES_4.2.1.m
 
 ## Still to do
 
-- Hand-check about 20 RootSE dev runs: how far is the expert-marked step from where a person would step in? (For the memo.)
 - Read 10 clean runs with `show.py` and relabel any that contain a moment a person would flag.
 - Optional: failure catalog (`catalog.py`), synthetic sessions (`synth.py`).
 
@@ -122,7 +121,7 @@ RootSE: MIT, © its authors (huggingface.co/datasets/dengdan1999/RootSE). nebius
 
 ## Tools
 
-`validate.py` (format + overlap checks) · `show.py` (prints a scenario with indices) · `converters/` (rootse, nebius, agent_log, trail stub) · `split.py` (splits + freeze manifest; `--add` records new sets; `--plan` refuses once frozen) · `interleave.py` (multi-agent) · `synth.py` · `catalog.py` · `own_tasks/` (trap tasks for own runs).
+`validate.py` (format + overlap checks) · `show.py` (prints a scenario with indices) · `converters/` (rootse, nebius, agent_log, trail stub) · `split.py` (splits + freeze manifest; `--add` records new sets; `--plan` refuses once frozen) · `interleave.py` (multi-agent) · `synth.py` · `catalog.py` · `own_tasks/` (trap tasks for own runs) · `handcheck.py` (RootSE hand-check).
 ```
 python validate.py out/dev out/test_real out/calibration --splits    # format + no overlap (R7)
 python show.py out/dev/scenarios/<id>.jsonl --width 200              # read a scenario

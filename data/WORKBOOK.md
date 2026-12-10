@@ -2,7 +2,7 @@
 
 My step-by-step checklist. The team-facing overview is README.md. This folder builds the scenario and label files described in SDD 3.1.1 and 3.1.2, plus the calibration, dev and test sets (3.2.1). It needs plain Python 3.10 and nothing else. `DESIGN_NOTES_4.2.1.md` has the final text for every entry in SDD 4.2.1.
 
-**Status, Dec 5:** Steps 1–5 done; all sets frozen. Open items are the unchecked boxes below (hand-checks, optional catalog and synthetic sessions).
+**Status, Dec 9:** Steps 1–5 done; all sets frozen; RootSE hand-check done. Open items are the unchecked boxes below (clean-run check, optional catalog and synthetic sessions).
 
 ```
 schema.py              formats, helpers, MAX_EVENT_CHARS
@@ -31,7 +31,7 @@ Folder flow: `raw/` (downloads, never edited) → `work/<source>/` (converted) �
 - [x] `python show.py samples/scenarios/hand_mix_001.jsonl`. Check that from_event sits where you would step in.
 - [x] Send `samples/` to Alex (for scoring tests) and Gene (for feeding a stream). This is SDD task #1.
 
-### Step 2 — RootSE → implicit (Nov 26) ✅ done except the hand-check
+### Step 2 — RootSE → implicit (Nov 26; hand-check Dec 9) ✅ done
 - [x] Download RootSE in Colab, zip it, and unzip into `raw\rootse`. (If Windows says the path is too long, the `.cache` folder can be skipped.)
 - [x] `python converters/rootse.py raw/rootse --inspect 5`. Step keys are `thought/response/action/observation`. Each step carries its own `index`, so failure_id is matched on that and `--index-base` is not needed.
 - [x] Finding: AutoCodeRover runs are 3–4 single-shot steps (search, diagnose, patch) with no visible failure, so they are not a monitoring stream. They are excluded.
@@ -39,7 +39,7 @@ Folder flow: `raw/` (downloads, never edited) → `work/<source>/` (converted) �
 - [x] `python validate.py work/rootse` → OK. Median 58 events and about 16k tokens per run (max about 44k). The marked step is about 35–44% of the way into a run.
 - [x] Delete the old `work\rootse`, and rename `work\rootse_new` → `work\rootse`
 - [ ] Tell Gene the token numbers (stream lengths, 7.2)
-- [ ] (For Step 5) Hand-check about 20 long runs: `--agent swe-agent --inspect 3 --skip N`, then `show.py ... --around <marked> --radius 10`. Record the marked event, where your rule would step in, and the gap.
+- [x] Hand-check all 18 RootSE dev runs (Dec 9): `python handcheck.py list`, `show N --all`, fill `handcheck/rootse_dev.csv`, then `python handcheck.py summary`. Result: 6 of 18 invisible; visible ones a median of +6 events after the mark. First pass by Claude, spot-checked on runs 1, 2, 4, 9, 12, 16.
 
 ### Step 3 — nebius → clean + calibration (Nov 26; length-matched Dec 1) ✅ done except the spot-check
 - [x] In Colab, export a 1,500-run sample of shard 0 (`raw\nebius_sample.jsonl`), plus all solved runs with 20–120 steps (`raw\nebius_long_solved.jsonl`)

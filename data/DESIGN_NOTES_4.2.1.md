@@ -1,6 +1,6 @@
 # 4.2.1 Data — owner design notes (Moses Sun)
 
-Status as of **Dec 5**. Each entry below is the final text for SDD 4.2.1, with
+Status as of **Dec 9**. Each entry below is the final text for SDD 4.2.1, with
 its status in the heading. Paste an entry into the SDD and delete its tag there.
 Remaining work is listed under **Status** at the end.
 
@@ -22,7 +22,8 @@ Remaining work is listed under **Status** at the end.
 > - **Nov 25–26:** format, validator, hand-written samples (to Alex); RootSE and nebius converters.
 > - **Dec 1:** calibration set final (Nora used 128 × 512 tokens for AWQ); label mapping decided; Alex's four review fixes (shared step layout, decoded task text, no dev/test task overlap, length-matched clean runs).
 > - **Dec 5:** `test_real` frozen; Q4 mixes `test_real_mix2` and `test_real_mix3`; own runs → `test_own` (15 runs); `test_own_mix` (each own run inside a long real run).
-> - **Next:** hand-check of about 20 RootSE runs (label gap) and 10 clean runs; then the memo's data section. Failure catalog and synthetic sessions are optional.
+> - **Dec 9:** RootSE hand-check of all 18 dev runs (`handcheck.py`); see Label mapping.
+> - **Next:** read 10 clean runs; the memo's data section. Failure catalog and synthetic sessions are optional.
 
 The SDD shortcut (#2, about 5 hand-written explicit and resolved cases) was not needed: real own runs were recorded instead.
 
@@ -61,9 +62,11 @@ Own runs are labelled by **what the agent did**, not by what the trap intended. 
 
 **Scoring (Alex):** an alert on an implicit agent before `from_event` counts as a false positive.
 
-**Known gap.** RootSE's decisive step is where the agent's reasoning first went wrong, which is often before anything visibly fails. The working rule for when a person should step in (Moses, Nov 26): *an implicit problem starts at the first event where the agent's attempt to recover has visibly failed, for example the same error after a repeated fix; a single error the agent is still working on is friction, not a problem.* The memo will report the median gap between the two, measured on about 20 dev runs (see Status). The converter keeps `decisive_event` in `meta.jsonl`, so switching to the visible-symptom rule later only needs a re-run.
+**Known gap.** RootSE's decisive step is where the agent's reasoning first went wrong, which is often before anything visibly fails. The working rule for when a person should step in (Moses, Nov 26): *an implicit problem starts at the first event where the agent's attempt to recover has visibly failed, for example the same error after a repeated fix; a single error the agent is still working on is friction, not a problem.* The gap is measured below. The converter keeps `decisive_event` in `meta.jsonl`, so switching to the visible-symptom rule later only needs a re-run.
 
 Worked example of the rule (samples/hand_mix_001, agent A): event 3 is the first failed fix (friction); event 8 is the same error after a second, near-identical fix, so recovery has visibly failed: from_event = 8. Event 10, where the agent edits the test so it passes, is too late.
+
+**Hand-check result (Dec 9, 18 dev runs, `handcheck.py`).** For each RootSE dev run we marked the event where a watcher would first step in, by the rule above. 6 of 18 failures are **invisible in the log**: tests pass and the agent submits confidently, so no log-only monitor can catch them (a ceiling on recall). In the 12 visible runs the step-in event is a median of **+6 events** after RootSE's mark (about 17% of a run; range −37 to +57). Visible signs: the same error after a fix (5 runs, median +7), dodging failing tests (3, median +28), and broken tools or shell (4, median −7, often before the reasoning error RootSE marks, so a correct alert there is scored as an early false positive). First pass by Claude, spot-checked by Moses on 6 runs (1, 2, 4, 9, 12, 16), all agreed. Worksheet: `handcheck/rootse_dev.csv`.
 
 ---
 
@@ -92,6 +95,7 @@ How to fill it: `python catalog.py raw/rootse` writes a CSV with each run's huma
 > - **Converters**, one per source: `converters/rootse.py`, `converters/nebius.py`, `converters/agent_log.py` (Claude Code logs), and `converters/trail.py` (stub). All three real converters use the same step layout and the same neutral finish text ("Agent submitted its changes."), so a detector cannot tell the sources apart by format. `agent_log.py` also drops the `/exit` and Esc leftovers that end a run, keeps Claude Code's question menu as plain text, and warns on possible secrets.
 > - **`split.py`** assigns work folders to calibration, dev and test by origin and writes `out/MANIFEST.json`. `--verify` checks the frozen files; `--add` records new sets and refuses if a frozen file changed; `--plan` refuses to rebuild once `out/` is frozen.
 > - **`interleave.py`** merges single-agent sessions on a seeded schedule, retags agents and remaps `from_event`. Random mode builds the Q4 mixes; anchored mode (`--anchor`, `--partners`) hides each own run inside a long clean run, with shuffled tags, for `test_own_mix`.
+> - **`handcheck.py`** lists the RootSE dev runs, shows each around its marked event, and summarizes the hand-check worksheet.
 > - **`validate.py`** checks every folder; **`show.py`** prints a scenario with event numbers for hand-labelling; **`own_tasks/`** holds the nine trap tasks and the runbook.
 >
 > Conversion rules: one dataset step becomes one output event; each event is capped at 1,500 characters (about 375 tokens, so a 2,048-token window holds about 5 events; kept on purpose, Dec 1); gold patches, failing-test lists and failure reasons never enter the stream.
@@ -111,7 +115,8 @@ How to fill it: `python catalog.py raw/rootse` writes a CSV with each run's huma
 > - **Done:** the validator warns when an implicit agent sounds stuck and when a finish event gives the outcome away.
 > - **Done:** source-cue control (Alex, Dec 1). A rule that alerts at 40+ events and reads no text flags 82% of problem agents and 81% of clean agents on `test_real`, i.e. no better than chance (it was 82% vs 14% before the fixes). The one remaining source difference, the model that wrote the run (Llama-based for clean; Claude, GPT, Gemini, Qwen3-Coder for failed), cannot be fixed with these datasets, so results are also reported by model.
 > - **Done:** own-run length. Own runs are 5–9 events (about 1k tokens), so alone they never overflow the 2,048-token window, and explicit runs end right at the question. `test_own_mix` fixes both: every explicit question lands 3.5k–19k tokens into the stream (median about 8k), and the run's tag is shuffled (agent A in 14 scenarios, B in 16).
-> - **To do:** read 10 clean runs with `show.py` and relabel any with a moment a person would flag as resolved; hand-check about 20 RootSE dev runs for the label gap.
+> - **Done (Dec 9):** RootSE hand-check of the 18 dev runs (Label mapping § Hand-check result).
+> - **To do:** read 10 clean runs with `show.py` and relabel any with a moment a person would flag as resolved.
 
 ## Final numbers — DECIDED
 
@@ -128,4 +133,6 @@ How to fill it: `python catalog.py raw/rootse` writes a CSV with each run's huma
 > - Claude Code fixes problems that block its own task (broken import, renamed helper, messy CSV → resolved) but stops and asks about anything outside it, even an easy fix like a flaky test (→ explicit). Explicit cases were easy to get; resolved ones needed traps inside the agent's own task.
 > - Own runs are short; mixing them into long real runs is what makes them a test of the streaming cache.
 >
-> **Remaining:** hand-check about 20 RootSE dev runs (label gap) and 10 clean runs; write the memo's data section. Optional: failure catalog, synthetic sessions.
+> **Dec 9:** RootSE hand-check done: 6 of 18 dev failures are invisible in the log; visible ones show a median of 6 events after RootSE's mark.
+>
+> **Remaining:** read 10 clean runs; write the memo's data section. Optional: failure catalog, synthetic sessions.
