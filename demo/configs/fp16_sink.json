@@ -1,1 +1,1 @@
-{"precision": "fp16"}
+{"precision": "fp16", "feed_chunk": 512}

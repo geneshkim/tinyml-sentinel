@@ -1,1 +1,1 @@
-{"precision": "fp16", "cache_mode": "full"}
+{"precision": "fp16", "cache_mode": "full", "feed_chunk": 512}

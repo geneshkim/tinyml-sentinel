@@ -143,6 +143,7 @@ def main() -> int:
         for name in args.configs:
             config = load_config(
                 os.path.join(HERE, "configs", name + ".json"),
+                defaults=os.path.join(ROOT, "configs", "default.json"),
                 dataset=dataset,
                 results_dir=out,
                 awq_model=os.path.join(ROOT, "Qwen2.5-1.5B-Instruct-AWQ-W4A16"),

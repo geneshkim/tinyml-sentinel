@@ -98,6 +98,7 @@ def main() -> None:
                 config, slow = (
                     load_config(
                         os.path.join(HERE, "configs", name + ".json"),
+                        defaults=os.path.join(ROOT, "configs", "default.json"),
                         awq_model=os.path.join(ROOT, "Qwen2.5-1.5B-Instruct-AWQ-W4A16"),
                         feed_chunk=chunk,
                     )

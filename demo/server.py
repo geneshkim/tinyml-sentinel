@@ -81,14 +81,14 @@ def replay_show(path: str) -> Any:
     )
 
 
-def model_show(args: argparse.Namespace, root: str) -> Any:
+def model_show(args: argparse.Namespace) -> Any:
     """A Show that runs the real pipeline live on args.scenario."""
     from engine import ModelBrain
     from runner.config import load_config
 
     awq = args.awq_model or os.path.join(ROOT, "Qwen2.5-1.5B-Instruct-AWQ-W4A16")
     config = load_config(
-        os.path.join(root, "configs", "default.json"),
+        os.path.join(ROOT, "configs", "default.json"),
         precision=args.precision,
         window=args.window,
         feed_chunk=args.feed_chunk,
@@ -156,14 +156,13 @@ def model_show(args: argparse.Namespace, root: str) -> Any:
 
 def build_engine(args: argparse.Namespace) -> Any:
     """Collect everything the demo can play. The first show is the one it opens on."""
-    root = ROOT
-    sys.path.insert(0, root)
+    sys.path.insert(0, ROOT)
     sys.path.insert(0, HERE)
     from engine import Engine, RulesBrain
 
     shows = []
     if args.brain in ("model", "dry"):
-        shows.append(model_show(args, root))
+        shows.append(model_show(args))
     folders = [os.path.join(HERE, "replays"), os.path.join(HERE, "recordings")]
     paths = [args.replay] if args.replay else []
     paths += [p for folder in folders for p in sorted(glob.glob(os.path.join(folder, "*.json")))]
