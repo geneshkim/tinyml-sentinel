@@ -6,7 +6,7 @@ An experiment file holds only the fields it changes. Everything else comes from
 
 import json
 import os
-from dataclasses import asdict, dataclass, fields
+from dataclasses import MISSING, asdict, dataclass, fields
 from typing import Any
 
 
@@ -31,6 +31,8 @@ class Config:
     reply_format: str = "alert_ok"  # alert_ok | status
     # Tokens the sink Stream reads per forward pass; 1 is token-at-a-time.
     feed_chunk: int = 1
+    # reply_format=status: ask for a sentence of context when the status needs attention
+    with_context: bool = True
     max_new_tokens: int = 48
     retry_unparsed: bool = False
     sticky_flags: bool = True
@@ -77,10 +79,17 @@ def load_config(path: str, **overrides: Any) -> Config:
     unknown = sorted(set(values) - known)
     if unknown:
         raise ValueError(f"{path}: unknown config field(s) {unknown}")
+    required = {f.name for f in fields(Config) if f.default is MISSING}
+    missing = sorted(required - set(values))
+    if missing:
+        raise ValueError(f"{path}: missing config field(s) {missing}")
     config = Config(**values)
     for field, choices in _CHOICES.items():
         if getattr(config, field) not in choices:
             raise ValueError(f"{path}: {field} must be one of {choices}")
     if config.check_every < 1:
         raise ValueError(f"{path}: check_every must be at least 1")
+    if not 1 <= config.feed_chunk <= config.window:
+        # A chunk larger than the window would evict everything but the sinks.
+        raise ValueError(f"{path}: feed_chunk must be between 1 and window")
     return config

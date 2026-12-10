@@ -6,7 +6,8 @@
     python -m runner.run configs/default.json --fake --limit 3 --show   # dry run, no model
 
 Writes <results_dir>/<config name>.jsonl (one line per check, SDD 3.1.3),
-.summary.json, and .progress.json. A model run also writes .stats.jsonl: the
+.summary.json, and .progress.json. A --fake run writes <config name>.fake.*
+instead, so it is never mistaken for a real run. A model run also writes .stats.jsonl: the
 Stream's stats() at every event that had a check, for plotting memory against
 stream length (Q1). Results are written after every scenario, and a rerun
 resumes after the last scenario finished.
@@ -23,7 +24,7 @@ from collections.abc import Callable, Sequence
 from typing import Any, cast
 
 from detection.check import check
-from detection.prompts import format_event
+from detection.prompts import format_event, prompt_fingerprint
 from detection.rules import length_check, rule_check
 from detection.status import StatusTable
 from detection.types import Event, Stream
@@ -110,6 +111,7 @@ def run_scenario(
                     config.max_new_tokens,
                     config.retry_unparsed,
                     config.reply_format,
+                    config.with_context,
                 )
             status.update(checked, verdict, event["i"])
             parsed = verdict.outcome != UNPARSED
@@ -195,6 +197,7 @@ def run(
     limit: int | None = None,
     fresh: bool = False,
     show: bool = False,
+    fake: bool = False,
 ) -> dict[str, Any]:
     """Run every scenario in config.dataset.
 
@@ -205,17 +208,22 @@ def run(
         limit: Run only the first `limit` scenarios.
         fresh: Discard earlier results for this config instead of resuming.
         show: Log the flagged agents after each scenario.
+        fake: A dry run. Its files are named ``<config name>.fake.*``, so a
+            real run of the same config never resumes from them.
 
     Returns:
         The run summary, as written to ``<config name>.summary.json``.
     """
-    base = os.path.join(config.results_dir, config.name)
+    base = os.path.join(config.results_dir, config.name + (".fake" if fake else ""))
+    # Only a model run reads the prompts; a rule or length run is unaffected by them.
+    prompts = prompt_fingerprint() if config.detector == "model" else None
     results_path, progress_path = base + ".jsonl", base + ".progress.json"
     stats_path = base + ".stats.jsonl"
     os.makedirs(config.results_dir, exist_ok=True)
 
     progress: dict[str, Any] = {
         "config": config.to_dict(),
+        "prompts": prompts,
         "done": [],
         "overflow": [],
         "stats": {},
@@ -227,6 +235,12 @@ def run(
         if saved["config"] != progress["config"]:
             raise SystemExit(
                 f"{progress_path} was written with different settings. "
+                "Rerun with --fresh to discard those results."
+            )
+        if saved.get("prompts") != prompts:
+            raise SystemExit(
+                f"{progress_path} was written with different prompt wording "
+                f"({saved.get('prompts')}, now {prompts}). "
                 "Rerun with --fresh to discard those results."
             )
         progress = saved
@@ -285,6 +299,7 @@ def run(
     unparsed_rate = unparsed / len(rows) if rows else None
     summary = {
         "config": config.to_dict(),
+        "prompts": prompts,
         "scenarios": len(progress["done"]),
         "checks": len(rows),
         "unparsed": unparsed,
@@ -350,6 +365,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         limit=args.limit,
         fresh=args.fresh,
         show=args.show,
+        fake=args.fake,
     )
     return 0
 
