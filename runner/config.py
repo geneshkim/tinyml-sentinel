@@ -57,18 +57,22 @@ def _read(path: str) -> dict[str, Any]:
         return json.load(f)
 
 
-def load_config(path: str, **overrides: Any) -> Config:
+def load_config(path: str, defaults: str | None = None, **overrides: Any) -> Config:
     """Load an experiment config on top of ``default.json`` in the same folder.
 
     Args:
         path: The experiment's JSON file. Its name becomes ``Config.name``.
+        defaults: The file to load it on top of, for configs kept in another
+            folder, so that they need no copy of the defaults.
         **overrides: Field values that replace the file's. None is ignored.
 
     Raises:
         ValueError: On an unknown field or a value outside its choices.
     """
     values: dict[str, Any] = {}
-    default_path = os.path.join(os.path.dirname(os.path.abspath(path)), "default.json")
+    default_path = os.path.abspath(
+        defaults or os.path.join(os.path.dirname(os.path.abspath(path)), "default.json")
+    )
     if os.path.exists(default_path) and os.path.abspath(path) != default_path:
         values.update(_read(default_path))
     values.update(_read(path))

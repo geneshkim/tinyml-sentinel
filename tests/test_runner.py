@@ -50,6 +50,16 @@ class ConfigTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     load_config(path)
 
+    def test_configs_in_another_folder_can_name_their_defaults(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "mine.json")
+            with open(path, "w") as f:
+                f.write('{"window": 64}')
+            with self.assertRaisesRegex(ValueError, "missing"):
+                load_config(path)
+            config = load_config(path, defaults=os.path.join(CONFIGS, "default.json"))
+        self.assertEqual((config.name, config.window, config.n_sinks), ("mine", 64, 4))
+
     def test_a_value_of_the_wrong_type_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             shutil.copy(os.path.join(CONFIGS, "default.json"), tmp)
