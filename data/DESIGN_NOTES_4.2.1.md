@@ -23,7 +23,8 @@ Remaining work is listed under **Status** at the end.
 > - **Dec 1:** calibration set final (Nora used 128 × 512 tokens for AWQ); label mapping decided; Alex's four review fixes (shared step layout, decoded task text, no dev/test task overlap, length-matched clean runs).
 > - **Dec 5:** `test_real` frozen; Q4 mixes `test_real_mix2` and `test_real_mix3`; own runs → `test_own` (15 runs); `test_own_mix` (each own run inside a long real run).
 > - **Dec 9:** RootSE hand-check of all 18 dev runs (`handcheck.py`); see Label mapping.
-> - **Next:** read 10 clean runs; the memo's data section. Failure catalog and synthetic sessions are optional.
+> - **Dec 9:** clean-run check of 10 dev clean runs; data section of the final report written (Overleaf, Section 4).
+> - **Not done (optional, dropped):** failure catalog and synthetic sessions.
 
 The SDD shortcut (#2, about 5 hand-written explicit and resolved cases) was not needed: real own runs were recorded instead.
 
@@ -110,13 +111,13 @@ How to fill it: `python catalog.py raw/rootse` writes a CSV with each run's huma
 
 > `python make_samples.py && python validate.py samples` checks the format on hand-written data. `python validate.py out/calibration out/dev out/test_real out/test_own --splits` checks every set against 3.1.1 and 3.1.2 (consecutive indices; one start per agent and nothing after its finish; one label per agent; needs_attention agrees with the case; from_event only when needed, pointing at an output or finish event of the same agent) and that no run or task is in two sets. `python validate.py out/test_own_mix` checks the mixes. `python split.py --verify out` confirms nothing changed since the freeze.
 
-## Quality checks — MOSTLY DONE
+## Quality checks — DONE
 
 > - **Done:** the validator warns when an implicit agent sounds stuck and when a finish event gives the outcome away.
 > - **Done:** source-cue control (Alex, Dec 1). A rule that alerts at 40+ events and reads no text flags 82% of problem agents and 81% of clean agents on `test_real`, i.e. no better than chance (it was 82% vs 14% before the fixes). The one remaining source difference, the model that wrote the run (Llama-based for clean; Claude, GPT, Gemini, Qwen3-Coder for failed), cannot be fixed with these datasets, so results are also reported by model.
 > - **Done:** own-run length. Own runs are 5–9 events (about 1k tokens), so alone they never overflow the 2,048-token window, and explicit runs end right at the question. `test_own_mix` fixes both: every explicit question lands 3.5k–19k tokens into the stream (median about 8k), and the run's tag is shuffled (agent A in 14 scenarios, B in 16).
 > - **Done (Dec 9):** RootSE hand-check of the 18 dev runs (Label mapping § Hand-check result).
-> - **To do:** read 10 clean runs with `show.py` and relabel any with a moment a person would flag as resolved.
+> - **Done (Dec 9):** **Clean-run check (Dec 9, 10 of 17 clean dev runs, `handcheck.py clean-*`).** Clean means the issue was solved, not that nothing went wrong: 9 of 10 solved runs contain a moment a watcher would flag by the same rule, usually a loop while testing the fix (the same error after a fix, or the same commands repeated for dozens of events; one run repeats five commands for about 140 events). Only 1 of 10 is calm throughout. So some alerts on clean agents are reasonable, and false-positive rates on clean agents overstate the detector's error. Labels were not changed (the sets are frozen); the result is reported instead. First pass by Claude; Moses then checked all 10 runs by hand. Worksheet: `handcheck/clean_dev.csv`.
 
 ## Final numbers — DECIDED
 
@@ -135,4 +136,6 @@ How to fill it: `python catalog.py raw/rootse` writes a CSV with each run's huma
 >
 > **Dec 9:** RootSE hand-check done: 6 of 18 dev failures are invisible in the log; visible ones show a median of 6 events after RootSE's mark.
 >
-> **Remaining:** read 10 clean runs; write the memo's data section. Optional: failure catalog, synthetic sessions.
+> **Dec 9:** clean-run check done: 9 of 10 solved clean runs contain a moment a watcher would flag, so clean-agent false positives overstate the detector's error.
+>
+> **Remaining:** none for the data part. Optional and dropped: failure catalog, synthetic sessions.

@@ -12,6 +12,15 @@ Usage (from the data folder):
     python handcheck.py show 1 --all         # the whole run instead of a window
     python handcheck.py summary              # gap numbers for the memo, from handcheck/rootse_dev.csv
 
+Clean-run check (10 of the 17 clean dev runs, fixed seed): did a SOLVED run still
+contain a moment where a watcher would step in, by the same rule?
+    python handcheck.py clean-list           # the 10 runs
+    python handcheck.py clean-show 1 --all   # read clean run 1
+    python handcheck.py clean-summary        # from handcheck/clean_dev.csv
+Fill in handcheck/clean_dev.csv:
+    flag_event  the event where a watcher would step in, or 'none'
+    note        one short line
+
 Fill in handcheck/rootse_dev.csv as you go (Excel or Notepad):
     my_event  the event where YOU would step in, by the rule above;
               'none' if nothing visible goes wrong before the finish
@@ -27,6 +36,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEV = os.path.join(HERE, "out", "dev")
 CSV = os.path.join(HERE, "handcheck", "rootse_dev.csv")
+CLEAN_CSV = os.path.join(HERE, "handcheck", "clean_dev.csv")
+CLEAN_FIELDS = ["n", "scenario", "model", "n_events", "flag_event", "kind", "note", "labeled_by"]
 FIELDS = ["n", "scenario", "agent_system", "model", "n_events", "marked_event", "my_event", "note"]
 
 
@@ -80,6 +91,53 @@ def cmd_show(a):
         print("-" * 60)
 
 
+def clean_runs():
+    import random
+    metas = [m for m in read_jsonl(os.path.join(DEV, "meta.jsonl")) if m.get("case") == "clean"]
+    pick = sorted(random.Random(5940).sample(range(len(metas)), 10))
+    return [{"n": k + 1, "scenario": metas[i]["scenario"], "model": metas[i].get("model", ""),
+             "n_events": metas[i].get("n_events", "")} for k, i in enumerate(pick)]
+
+
+def cmd_clean_list(_):
+    if not os.path.exists(CLEAN_CSV):
+        with open(CLEAN_CSV, "w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=CLEAN_FIELDS)
+            w.writeheader()
+            for r in clean_runs():
+                w.writerow({**r, "flag_event": "", "kind": "", "note": "", "labeled_by": ""})
+    print(f"{'#':>2}  {'events':>6}  scenario")
+    for r in clean_runs():
+        print(f"{r['n']:>2}  {r['n_events']:>6}  {r['scenario']}")
+    print(f"\nWorksheet: {os.path.relpath(CLEAN_CSV)}")
+
+
+def cmd_clean_show(a):
+    rs = clean_runs()
+    if not 1 <= a.n <= len(rs):
+        sys.exit(f"pick a run from 1 to {len(rs)}")
+    r = rs[a.n - 1]
+    events = read_jsonl(os.path.join(DEV, "scenarios", r["scenario"] + ".jsonl"))
+    print(f"Clean run {r['n']}: {r['scenario']} ({r['model']}), {len(events)} events, solved\n")
+    for e in events:
+        print(f"[{e['i']}] {e['type'].upper()}")
+        print(e["text"][:a.width])
+        print("-" * 60)
+
+
+def cmd_clean_summary(_):
+    if not os.path.exists(CLEAN_CSV):
+        sys.exit("no worksheet yet: run  python handcheck.py clean-list  first")
+    with open(CLEAN_CSV, newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    done = [r for r in rows if r["flag_event"].strip()]
+    flagged = [r for r in done if r["flag_event"].strip().lower() != "none"]
+    print(f"Checked {len(done)} of {len(rows)} clean runs.")
+    print(f"Solved runs with a moment a watcher would flag: {len(flagged)} of {len(done)}")
+    for r in flagged:
+        print(f"  run {r['n']} at event {r['flag_event']} of {r['n_events']}: {r['note']}")
+
+
 def cmd_summary(_):
     if not os.path.exists(CSV):
         sys.exit("no worksheet yet: run  python handcheck.py list  first")
@@ -113,6 +171,13 @@ def main():
     s.add_argument("--width", type=int, default=600)
     s.set_defaults(f=cmd_show)
     sub.add_parser("summary").set_defaults(f=cmd_summary)
+    sub.add_parser("clean-list").set_defaults(f=cmd_clean_list)
+    c = sub.add_parser("clean-show")
+    c.add_argument("n", type=int)
+    c.add_argument("--all", action="store_true", help="(always shows the whole run)")
+    c.add_argument("--width", type=int, default=600)
+    c.set_defaults(f=cmd_clean_show)
+    sub.add_parser("clean-summary").set_defaults(f=cmd_clean_summary)
     a = ap.parse_args()
     a.f(a)
 

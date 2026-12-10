@@ -41,13 +41,13 @@ Folder flow: `raw/` (downloads, never edited) → `work/<source>/` (converted) �
 - [ ] Tell Gene the token numbers (stream lengths, 7.2)
 - [x] Hand-check all 18 RootSE dev runs (Dec 9): `python handcheck.py list`, `show N --all`, fill `handcheck/rootse_dev.csv`, then `python handcheck.py summary`. Result: 6 of 18 invisible; visible ones a median of +6 events after the mark. First pass by Claude; all 18 checked by hand by Moses (Dec 9), no picks changed.
 
-### Step 3 — nebius → clean + calibration (Nov 26; length-matched Dec 1) ✅ done except the spot-check
+### Step 3 — nebius → clean + calibration (Nov 26; length-matched Dec 1; clean check Dec 9) ✅ done
 - [x] In Colab, export a 1,500-run sample of shard 0 (`raw\nebius_sample.jsonl`), plus all solved runs with 20–120 steps (`raw\nebius_long_solved.jsonl`)
 - [x] Finding: solved runs are mostly short (193 of 273 under 20 steps), so the clean set was about 4× shorter than RootSE. Fixed by keeping only solved runs with 20+ steps; the gap is now about 2× (median 29 vs 58 events). Note this in the memo.
 - [x] `python converters\nebius.py raw\nebius_long_solved.jsonl --out work\nebius_clean --kind clean --n 80 --min-steps 20 --max-steps 120` → 62 clean
 - [x] `python converters\nebius.py raw\nebius_sample.jsonl --out work\nebius_calib --kind calibration --n 128 --exclude work\nebius_clean` → 128 calibration (all unsolved)
 - [x] `python validate.py work\nebius_clean work\nebius_calib work\rootse --splits` → OK. The same issue can appear as both a solved and an unsolved run, so always build clean first and calibration second, with `--exclude`.
-- [ ] Read 10 clean runs with `show.py`. Are they really clean? Relabel any that contain a moment a person would flag as resolved.
+- [x] Read 10 clean dev runs (Dec 9): `python handcheck.py clean-list`, `clean-show N`, `clean-summary`. Result: 9 of 10 solved runs contain a moment a watcher would flag (mostly test loops); labels kept, result reported. First pass by Claude; Moses then checked all 10 runs by hand.
 - [x] Ask Nora how many calibration samples she wants, and how long they should be. Answered: 128 × 512 tokens, used Dec 1.
 - [ ] Optional: a second nebius shard for 80 clean runs and a closer length match.
 

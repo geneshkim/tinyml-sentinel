@@ -1,6 +1,6 @@
 # Data (Sentinel)
 
-Owner: Moses Sun. Status, **Dec 5**: **`test_real` is frozen** (114 runs; `python split.py --verify out` prints `unchanged`). Calibration is final. The 2- and 3-agent mixes for Q4 are built from the frozen test set. **`test_own` is done** (15 own Claude Code runs: 7 explicit, 8 resolved), and **`test_own_mix`** hides each of them inside a long clean real run so the question arrives after the window has turned over.
+Owner: Moses Sun. Status, **Dec 9**: hand-check and clean-run check done. **Dec 5**: **`test_real` is frozen** (114 runs; `python split.py --verify out` prints `unchanged`). Calibration is final. The 2- and 3-agent mixes for Q4 are built from the frozen test set. **`test_own` is done** (15 own Claude Code runs: 7 explicit, 8 resolved), and **`test_own_mix`** hides each of them inside a long clean real run so the question arrives after the window has turned over.
 
 This part produces the scenario and label files in SDD 3.1.1 and 3.1.2, and the calibration, dev and test sets in SDD 3.2.1. It is plain Python 3.10+ with no model, tokenizer or pip install needed.
 
@@ -95,6 +95,8 @@ Known caveat: RootSE marks where the agent's reasoning first went wrong, which i
 
 ## Caveats to keep in mind when reading results
 
+- **Clean means solved, not calm.** 9 of 10 solved runs contain a moment a watcher would flag by the same rule, usually a loop while testing the fix (the same error after a fix, or the same commands repeated for dozens of events; one run repeats five commands for about 140 events). Only 1 of 10 is calm throughout. So some alerts on clean agents are reasonable, and false-positive rates on clean agents overstate the detector's error. Labels were not changed (the sets are frozen); the result is reported instead. First pass by Claude; Moses then checked all 10 runs by hand. Worksheet: `handcheck/clean_dev.csv`.
+
 - Lengths are matched, but the source still differs: report results by case and by model, and use Alex's false-positive rate before onset.
 - Clean runs come from Llama-based SWE-agent; implicit runs come from Claude, GPT and Qwen3-Coder agents.
 - A run of about 15k tokens is about 7× a 2,048-token window. 2 of the 90 RootSE runs in dev/test exceed about 32k tokens, the model's full context, so full mode stops on them (3.3.5).
@@ -110,10 +112,9 @@ No objections came in, so these defaults stand (details in `DESIGN_NOTES_4.2.1.m
 - The event cap stays at 1,500 characters. The 2 runs over the context limit stay in `test_real`; full mode records the length reached (3.3.5).
 - Calibration: 128 samples × 512 tokens (Nora).
 
-## Still to do
+## Not done (optional, dropped)
 
-- Read 10 clean runs with `show.py` and relabel any that contain a moment a person would flag.
-- Optional: failure catalog (`catalog.py`), synthetic sessions (`synth.py`).
+- Failure catalog (`catalog.py`) and synthetic sessions (`synth.py`). Everything else in the data part is done (Dec 9).
 
 ## Data licenses
 
