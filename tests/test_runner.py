@@ -50,6 +50,16 @@ class ConfigTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     load_config(path)
 
+    def test_a_value_of_the_wrong_type_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            shutil.copy(os.path.join(CONFIGS, "default.json"), tmp)
+            for body in ('{"with_context": "no"}', '{"check_every": 1.5}', '{"window": true}'):
+                path = os.path.join(tmp, "bad.json")
+                with open(path, "w") as f:
+                    f.write(body)
+                with self.subTest(body=body), self.assertRaisesRegex(ValueError, "must be"):
+                    load_config(path)
+
     def test_missing_field_is_named(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "only.json")
@@ -281,6 +291,11 @@ class RunnerTest(unittest.TestCase):
                 run(config, stream_factory=FakeStream)
             changed = run(config, stream_factory=FakeStream, fresh=True)
         self.assertNotEqual(changed["prompts"], summary["prompts"])
+        # The layout of the log is part of what the model reads.
+        run(config, stream_factory=FakeStream, fresh=True)
+        with mock.patch("detection.prompts.tag", lambda agent: f"<{agent}>"):
+            with self.assertRaises(SystemExit):
+                run(config, stream_factory=FakeStream)
         # A rule run reads no prompt, so its results stay valid.
         rules = self.config("rule_based.json")
         run(rules)

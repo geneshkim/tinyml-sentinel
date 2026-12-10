@@ -83,6 +83,11 @@ def load_config(path: str, **overrides: Any) -> Config:
     missing = sorted(required - set(values))
     if missing:
         raise ValueError(f"{path}: missing config field(s) {missing}")
+    # JSON has no way to say which type a field wants, and "no" or 1.5 would
+    # otherwise load and behave as true or as a number of tokens.
+    for f in fields(Config):
+        if f.type in (int, bool, str) and type(values.get(f.name, f.default)) is not f.type:
+            raise ValueError(f"{path}: {f.name} must be {f.type.__name__}")
     config = Config(**values)
     for field, choices in _CHOICES.items():
         if getattr(config, field) not in choices:
