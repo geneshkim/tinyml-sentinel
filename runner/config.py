@@ -18,7 +18,7 @@ class Config:
     # SDD 3.1.4
     model: str  # FP16 base model: Hub id or local folder
     precision: str  # fp16 | awq4
-    cache_mode: str  # full | sink | reread
+    cache_mode: str  # full | sink
     n_sinks: int  # 0 turns sinks off
     window: int  # recent tokens kept
     check_every: int  # events between checks
@@ -46,7 +46,7 @@ class Config:
 
 _CHOICES: dict[str, tuple[str, ...]] = {
     "precision": ("fp16", "awq4"),
-    "cache_mode": ("full", "sink", "reread"),
+    "cache_mode": ("full", "sink"),
     "detector": ("model", "rule", "length"),
     "reply_format": ("alert_ok", "status"),
 }
