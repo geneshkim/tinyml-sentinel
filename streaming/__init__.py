@@ -65,6 +65,7 @@ class Stream:
             )
         _warm_up(model, tokenizer)
         self._tokenizer = tokenizer
+        self._device = model.model.embed_tokens.weight.device
         # feed_chunk 1 is StreamingQwen as written: one forward pass per token.
         chunk = getattr(config, "feed_chunk", 1)
         self._core: StreamingQwen
@@ -82,31 +83,53 @@ class Stream:
         self._feed_seconds = 0.0
         self._query_tokens = 0
         self._query_seconds = 0.0
-        self.feed(opening)
+        self._read(self._encode(opening, frame=True))
 
-    def _encode(self, text: str) -> list[int]:
-        return list(self._tokenizer.encode(text, add_special_tokens=False))
+    def _encode(self, text: str, frame: bool = False) -> list[int]:
+        """Token ids for `text`.
 
-    def feed(self, text: str) -> None:
-        ids = self._encode(text)
-        start = time.perf_counter()
+        Log and prompt text is data: a "<|im_end|>" an agent printed must stay
+        plain text, or the log could close the user turn and write its own
+        assistant reply. Only the chat frame (`frame=True`) may produce the
+        tokenizer's control tokens.
+        """
+        return list(
+            self._tokenizer.encode(
+                text, add_special_tokens=False, split_special_tokens=not frame
+            )
+        )
+
+    def _clock(self) -> float:
+        """The time once queued GPU work has finished, so each span covers its own work."""
+        if self._device.type == "cuda":
+            torch.cuda.synchronize(self._device)
+        elif self._device.type == "mps":
+            torch.mps.synchronize()
+        return time.perf_counter()
+
+    def _read(self, ids: list[int]) -> None:
+        start = self._clock()
         self._core.append_ids(ids)
-        self._feed_seconds += time.perf_counter() - start
+        self._feed_seconds += self._clock() - start
         self._fed_tokens += len(ids)
 
+    def feed(self, text: str) -> None:
+        self._read(self._encode(text))
+
     def query(self, prompt: str, max_new_tokens: int) -> str:
-        ids = self._encode(prompt + self._closing)
+        ids = self._encode(prompt) + self._encode(self._closing, frame=True)
         reply: list[int] = []
-        start = time.perf_counter()
+        start = self._clock()
         with self._core.temporary():
             logits = self._core.append_ids(ids)
-            for _ in range(max_new_tokens):
+            for step in range(max_new_tokens):
                 token = int(logits.argmax(dim=-1).item())
                 if token in self._stop:
                     break
                 reply.append(token)
-                logits = self._core.append_ids([token])
-        self._query_seconds += time.perf_counter() - start
+                if step + 1 < max_new_tokens:  # the last token needs no next one
+                    logits = self._core.append_ids([token])
+        self._query_seconds += self._clock() - start
         self._query_tokens += len(ids) + len(reply)
         return str(self._tokenizer.decode(reply, skip_special_tokens=True))
 

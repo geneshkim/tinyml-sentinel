@@ -72,7 +72,8 @@ def load_model(config: Any, device: str | None = None) -> tuple[Any, Any]:
     if device == "cpu":
         # Half precision is slow or unsupported on CPU, so the CPU path uses
         # 32-bit floats. For AWQ the 4-bit weights are unpacked to the same 16
-        # values per group: the outputs match, the memory saving is lost. This
+        # values per group: the outputs match up to rounding (32-bit floats here,
+        # 16-bit on a GPU), and the memory saving is lost. This
         # path is for smoke tests and local checks, never for measurements.
         dtype = torch.float32
         if awq:

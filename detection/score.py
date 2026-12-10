@@ -14,6 +14,18 @@ How a parsed check is counted:
   resolved or clean agent:                               alert = FP, no alert = TN
 Unparsed checks count only towards unparsed_rate.
 
+Which agents count: every labelled agent of a scenario that has at least one
+result row. A needs-attention agent with no parsed check at or after its
+from_event (never checked, or the run stopped first) is a miss in recall, and
+counts.agents_needing_attention_without_checks says how many had no row at all.
+Scenarios with no rows (a --limit run) are left out, and labelled_scenarios_
+without_checks counts them.
+
+alerted_rate_per_agent ignores from_event: the share of needs-attention agents
+that got at least one alert at any time. Its counterpart on resolved and clean
+agents is false_positive_rate_per_agent. Together they say whether the detector
+separates problem runs from clean ones without relying on where the onset is.
+
 Checks before from_event are negatives from the same source as the positives:
 the agent has not gone wrong yet. false_positive_rate_before_onset is the share
 of them that alerted. Compare it with false_positive_rate on clean agents: when
@@ -52,16 +64,27 @@ def _ratio(numerator: int, denominator: int) -> float | None:
 
 
 def _block(
-    rows: Sequence[Row], labels: dict[Key, Row], early_alert: str
+    rows: Sequence[Row],
+    labels: dict[Key, Row],
+    early_alert: str,
+    agents: Sequence[Key],
 ) -> dict[str, Any]:
-    """Metrics for a set of result rows. `labels` maps (scenario, agent) to its label."""
+    """Metrics for a set of result rows.
+
+    `labels` maps (scenario, agent) to its label. `agents` are the labelled
+    agents this block covers, whether or not they have a row.
+    """
     tp = fn = fp = tn = early = early_quiet = unparsed = 0
     # needs-attention agent -> event of its first alert at or after from_event
     first_hit: dict[Key, int] = {}
     # resolved or clean agents with at least one alert
     alerted: set[Key] = set()
+    # Every needs-attention agent in scope counts, checked or not: an agent the
+    # run never reached is a miss. Resolved and clean agents count once checked.
+    all_pos = {key for key in agents if labels[key]["needs_attention"]}
     seen_pos: set[Key] = set()
     seen_neg: set[Key] = set()
+    alerted_pos: set[Key] = set()
     # needs-attention agents checked / alerted before from_event
     seen_early: set[Key] = set()
     alerted_early: set[Key] = set()
@@ -75,6 +98,8 @@ def _block(
             continue
         alert = bool(row["needs_attention"])
         if label["needs_attention"]:
+            if alert:
+                alerted_pos.add(key)
             if row["event"] >= label["from_event"]:
                 if alert:
                     tp += 1
@@ -98,7 +123,8 @@ def _block(
     early_fp = early if early_alert == "fp" else 0
     return {
         "precision": _ratio(tp, tp + fp + early_fp),
-        "recall": _ratio(len(first_hit), len(seen_pos)),
+        "recall": _ratio(len(first_hit), len(all_pos)),
+        "alerted_rate_per_agent": _ratio(len(alerted_pos), len(all_pos)),
         "false_positive_rate": _ratio(fp, fp + tn),
         "detection_delay": statistics.mean(delays) if delays else None,
         "unparsed_rate": _ratio(unparsed, len(rows)),
@@ -120,8 +146,10 @@ def _block(
             "early_no_alerts": early_quiet,
             "agents_checked_before_onset": len(seen_early),
             "agents_alerted_before_onset": len(alerted_early),
-            "agents_needing_attention": len(seen_pos),
+            "agents_needing_attention": len(all_pos),
+            "agents_needing_attention_without_checks": len(all_pos - seen_pos),
             "agents_detected": len(first_hit),
+            "agents_alerted_at_any_time": len(alerted_pos),
             "agents_not_needing_attention": len(seen_neg),
             "agents_falsely_alerted": len(alerted),
         },
@@ -129,10 +157,14 @@ def _block(
 
 
 def _case_block(
-    rows: Sequence[Row], labels: dict[Key, Row], early_alert: str, case: str
+    rows: Sequence[Row],
+    labels: dict[Key, Row],
+    early_alert: str,
+    case: str,
+    agents: Sequence[Key],
 ) -> dict[str, Any]:
     """Metrics for one case, with the ones that have no meaning for it blanked."""
-    block = _block(rows, labels, early_alert)
+    block = _block(rows, labels, early_alert, agents)
     not_applicable: tuple[str, ...]
     if case in ("explicit", "implicit"):
         not_applicable = ("false_positive_rate", "false_positive_rate_per_agent")
@@ -140,6 +172,7 @@ def _case_block(
         not_applicable = (
             "precision",
             "recall",
+            "alerted_rate_per_agent",
             "recall_per_check",
             "detection_delay",
             "detection_delay_median",
@@ -188,11 +221,18 @@ def score(
     results = _read_jsonl(results_path)
     rows = [r for r in results if (r["scenario"], r["agent"]) in labels]
 
+    # Agents in scope: every labelled agent of a scenario the run reached.
+    reached = {r["scenario"] for r in rows}
+    agents = [key for key in labels if key[0] in reached]
+
     out: dict[str, Any] = {
-        "overall": _block(rows, labels, early_alert),
+        "overall": _block(rows, labels, early_alert, agents),
         "by_case": {},
         "early_alert": early_alert,
         "unlabelled_checks": len(results) - len(rows),
+        "labelled_scenarios_without_checks": len(
+            {key[0] for key in labels} - reached
+        ),
     }
 
     def case_of(row: Row) -> str:
@@ -200,21 +240,34 @@ def score(
 
     for case in CASES:
         out["by_case"][case] = _case_block(
-            [r for r in rows if case_of(r) == case], labels, early_alert, case
+            [r for r in rows if case_of(r) == case],
+            labels,
+            early_alert,
+            case,
+            [key for key in agents if labels[key]["case"] == case],
         )
 
     if meta_path is not None:
         group_of = {m["scenario"]: m.get(group_by) for m in _read_jsonl(meta_path)}
+
+        def group_name(scenario: str) -> str:
+            group = group_of.get(scenario)
+            return group if isinstance(group, str) else UNKNOWN_GROUP
+
         grouped: dict[str, dict[str, list[Row]]] = {}
+        grouped_agents: dict[tuple[str, str], list[Key]] = {}
+        for key in agents:
+            name, case = group_name(key[0]), labels[key]["case"]
+            grouped.setdefault(name, {}).setdefault(case, [])
+            grouped_agents.setdefault((name, case), []).append(key)
         for row in rows:
-            group = group_of.get(row["scenario"])
-            if not isinstance(group, str):
-                group = UNKNOWN_GROUP
-            grouped.setdefault(group, {}).setdefault(case_of(row), []).append(row)
+            grouped[group_name(row["scenario"])][case_of(row)].append(row)
         out["group_by"] = group_by
         out["by_group"] = {
             group: {
-                case: _case_block(case_rows, labels, early_alert, case)
+                case: _case_block(
+                    case_rows, labels, early_alert, case, grouped_agents[(group, case)]
+                )
                 for case, case_rows in sorted(by_case.items())
             }
             for group, by_case in sorted(grouped.items())
