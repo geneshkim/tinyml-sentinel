@@ -57,7 +57,12 @@ class StreamContractTest(unittest.TestCase):
         from runner.config import load_config
         from runner.run import default_stream_factory
 
-        config = load_config(os.environ["SENTINEL_REAL_STREAM"])
+        # SENTINEL_AWQ_MODEL: the checkpoint's Hub id or folder, where it is not
+        # in the repo root (a fresh Colab).
+        config = load_config(
+            os.environ["SENTINEL_REAL_STREAM"],
+            awq_model=os.environ.get("SENTINEL_AWQ_MODEL"),
+        )
         assert_stream_contract(default_stream_factory(config))
 
 
