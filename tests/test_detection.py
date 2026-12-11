@@ -6,7 +6,7 @@ import unittest
 
 from detection.check import check
 from detection.parse import parse_reply, parse_status
-from detection.prompts import build_check_prompt, format_event
+from detection.prompts import build_check_prompt, format_event, is_turn_end
 from detection.rules import length_check, rule_check
 from detection.score import score
 from detection.status import StatusTable
@@ -148,6 +148,39 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(len(stream.prompts), 3)
         check(stream, "A", "Fix the test.", reply_format="status", with_context=False)
         self.assertEqual(len(stream.prompts), 4)
+
+    def test_stop_score_quotes_the_message_and_scores_blocked(self):
+        class Scores(FakeStream):
+            logp = {"BLOCKED": -2.0, "REPORT": -0.5, "WORKING": -3.0}
+
+            def word_scores(self, prompt, words):
+                self.prompts.append(prompt)
+                return {w: self.logp[w] for w in words}
+
+        stream = Scores(reply="It needs the upload token.")
+        message = "x" * 700 + " Which token should I use?"
+        quiet = check(stream, "A", "t", reply_format="stop_score", message=message)
+        self.assertEqual((quiet.outcome, quiet.status), (NO_ALERT, "report"))
+        # -2 - log(e^-0.5 + e^-3) = -1.579
+        self.assertAlmostEqual(quiet.score, -1.579, places=3)
+        self.assertIn("Which token should I use?\n>>>", stream.prompts[0])
+        self.assertNotIn("x" * 601, stream.prompts[0])  # only the end is quoted
+        flagged = check(
+            stream, "A", "t", reply_format="stop_score", message=message, score_threshold=-2.0
+        )
+        self.assertEqual((flagged.outcome, flagged.status), (ALERT, "blocked"))
+        with self.assertRaises(ValueError):
+            check(stream, "A", "t", reply_format="stop_score")
+
+    def test_a_turn_end_is_a_message_without_a_tool_call(self):
+        def event(text, kind="output"):
+            return {"i": 3, "agent": "A", "type": kind, "text": text}
+
+        self.assertTrue(is_turn_end(event("Done. Should I also migrate the data?")))
+        self.assertFalse(is_turn_end(event("I'll run it.\n[action] pytest\n[observation] ok")))
+        self.assertFalse(is_turn_end(event("[user] Yes, go ahead.")))
+        self.assertFalse(is_turn_end(event("Fix the bug.", "start")))
+        self.assertFalse(is_turn_end(event("done", "finish")))
 
     def test_status_score_compares_the_score_with_the_threshold(self):
         class Scores(FakeStream):

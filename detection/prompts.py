@@ -60,6 +60,31 @@ Judge only agent {agent}, and ignore the other agents.
 
 Reply with one word and nothing else: WORKING, ASKING, STUCK or DONE."""
 
+# The stop reply format: asked when an agent ends a turn (see is_turn_end). The
+# agent's closing lines are quoted in the question, because the model otherwise
+# answers from the log as a whole and gives every agent in a shared stream much
+# the same score. REPORT is its own choice so that a progress report, the
+# message most like an ask, has somewhere to go.
+STOP_WORDS = ("BLOCKED", "REPORT", "WORKING")
+STOP_QUOTE_CHARS = 600  # an ask sits at the end of a message
+STOP_PROMPT = """\
+The log above is recent output from coding agents. Each line starts with the agent's tag, such as {tag}.
+
+Agent {agent}'s task: {task}
+
+These are agent {agent}'s most recent lines:
+<<<
+{recent}
+>>>
+
+What is agent {agent} doing in those lines? Choose one:
+BLOCKED: it has stopped short of what it was asked to do, and says it needs a person's answer, decision, approval or access before it can go on.
+REPORT: it did what it was asked and is reporting the result. Notes and optional suggestions do not count as being blocked.
+WORKING: it is running commands, editing, testing or fixing errors, or a person has just replied to it.
+Judge only agent {agent}, and ignore the other agents.
+
+Reply with one word and nothing else: BLOCKED, REPORT or WORKING."""
+
 # Asked only when the status needs attention, since that is when a person reads it.
 CONTEXT_PROMPT = """\
 The log above is recent output from coding agents. Each line starts with the agent's tag, such as {tag}.
@@ -90,6 +115,8 @@ def prompt_fingerprint() -> str:
             PROMPT_VERSION,
             CHECK_PROMPT,
             STATUS_PROMPT,
+            STOP_PROMPT,
+            str(STOP_QUOTE_CHARS),
             CONTEXT_PROMPT,
             RETRY_SUFFIX,
             sample,
@@ -101,6 +128,33 @@ def prompt_fingerprint() -> str:
 def build_status_prompt(agent: str, task: str) -> str:
     """Build the status question for one agent."""
     return STATUS_PROMPT.format(agent=agent, tag=tag(agent), task=task.strip())
+
+
+def is_turn_end(event: Event) -> bool:
+    """Say whether an event is an agent stopping and handing back to a person.
+
+    A message with a tool call (an ``[action]`` line) means the agent carries
+    on; one without means it has stopped. This reads the log format, so it only
+    sees an ask made by stopping: a question followed by a tool call in the same
+    message is missed, and so is every ask in a format where each step has an
+    action (SWE-agent logs stop only at the final submit).
+    """
+    text = event["text"].lstrip()
+    return (
+        event["type"] == "output"
+        and "[action]" not in text
+        and not text.startswith("[user]")  # a person's reply, logged under the agent
+    )
+
+
+def build_stop_prompt(agent: str, task: str, message: str) -> str:
+    """Build the question asked when an agent stops, quoting the end of its message."""
+    return STOP_PROMPT.format(
+        agent=agent,
+        tag=tag(agent),
+        task=task.strip(),
+        recent=message.strip()[-STOP_QUOTE_CHARS:],
+    )
 
 
 def build_context_prompt(agent: str, task: str, status: str) -> str:

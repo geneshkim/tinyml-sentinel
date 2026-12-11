@@ -1,4 +1,4 @@
-"""Choose the status_score threshold on tuning data (reads result files, no model).
+"""Choose the status_score or stop_score threshold on tuning data (reads result files, no model).
 
     python -m detection.tune results/x/dev/score_awq.jsonl data/out/dev/labels.jsonl \\
                              results/x/dev_own/score_awq.jsonl data/out/dev_own/labels.jsonl
@@ -110,7 +110,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     rows, labels = load(list(zip(args.files[::2], args.files[1::2])))
     table = sweep(rows, labels)
     if not table:
-        parser.error("no row has a score: was the run made with reply_format status_score?")
+        parser.error("no row has a score: was the run made with reply_format status_score or stop_score?")
     best = choose(table)
     if args.json:
         print(json.dumps({"chosen": best, "table": table}, indent=2))
