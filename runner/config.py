@@ -35,6 +35,9 @@ class Config:
     # Score formats: flag an agent whose score is above this. The
     # score is kept in every result row, so another threshold needs no new run.
     score_threshold: float = 0.0
+    # Score formats: a lower cut for a middle tier, "may need attention". A
+    # score between the two is still an alert. None means two tiers only.
+    watch_threshold: float | None = None
     # Tokens the sink Stream reads per forward pass; 1 is token-at-a-time.
     feed_chunk: int = 1
     # reply_format=status: ask for a sentence of context when the status needs attention

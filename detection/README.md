@@ -21,6 +21,8 @@ scenario events ──> format_event ──> Stream.feed          (the log the m
 
 **Checking when an agent stops (`check_on: turn_end`, `reply_format: stop_score`).** A rule decides when to ask and the model decides what the message is. An agent's message with no tool call means it has stopped and handed back, and only then is it checked. The question quotes the end of that message and offers BLOCKED, REPORT or WORKING; the score is how much the model favours BLOCKED. Two findings on tuning data led here: on the interval the model answers from the log as a whole, so every agent in a shared stream gets much the same score, and it cannot tell an ask from a command with error output, though it can tell an ask from a report.
 
+**Three tiers.** With a `watch_threshold` below `score_threshold`, a score lands in one of three tiers: needs attention, may need attention, free to ignore. The model separates blunt asks cleanly and is unsure about soft asks and about reports that mention an open blocker; the middle tier is where those go. Both upper tiers are alerts, so an ask counts as caught in either, and the scorer's `tiers` block says how clean each tier is. A label can carry `may_from_event` for the first mention of a blocker.
+
 **Parsing is strict.** A reply counts only if its first line is the answer and nothing else (`OK`, `**ALERT**`, `ALERT: reason`). "OK, the agent is stuck" is unparsed, not a no-alert: a wrong parse silently changes the numbers, an unparsed reply is counted and reported.
 
 **Scoring reads two files and no model code.** It compares each check with the agent's label (`needs_attention`, `from_event`). What it reports, and why each number is there, is at the top of `detection/score.py`. The main ones:
@@ -64,7 +66,8 @@ One JSON file per experiment, holding only what it changes from `configs/default
 | `check_every` | 5 | A 2,048-token window holds about 5 events; a longer interval lets events leave unchecked |
 | `detector` | `model` | or `rule`, `length` (`length_threshold`, 40) |
 | `reply_format`, `with_context` | `alert_ok`, `true` | `status` for the one-word format; `status_score` and `stop_score` read a score |
-| `score_threshold` | 0.0 | Score formats: flag above this. Pick it with `python -m detection.tune` |
+| `score_threshold` | 0.0 | Score formats: top tier above this. Pick it with `python -m detection.tune` |
+| `watch_threshold` | none | Score formats: middle tier between this and `score_threshold` |
 | `max_new_tokens`, `retry_unparsed`, `max_unparsed_rate` | 48, `false`, none | |
 | `sticky_flags` | `true` | A raised flag stays up; affects the status table, not scores |
 | `dataset`, `results_dir` | `data/out/test_real`, `results` | |
@@ -77,7 +80,7 @@ For the writeup. Each is a limit of the design, not a bug.
 - **No detection in the middle of a turn.** An agent that asks a question and carries on with a tool call in the same message is missed. So is everything that is not an ask: looping, drifting, or a wrong result reported with confidence (the implicit cases). At work events the same question fires on most messages, so the rule cannot simply be dropped.
 - **The streaming context does less of the work.** The decision rests mostly on the quoted message; the log adds context (an earlier wording of the question did worse with no log; the current wording has not been tested that way).
 - **A person's reply must be visible.** A `[user]` line is not a turn end, but nothing yet clears a flag when one arrives.
-- **Small, draft tuning data.** The threshold in `configs/stop_awq.json` (-2.52) comes from 7 asks in 8 staged runs, all by one agent setup, with labels not yet checked by a person. The 16-bit config has no tuned threshold.
+- **Small, draft tuning data.** The two thresholds in `configs/stop_awq.json` (-1.45 and -2.7) were placed by eye after looking at the scores of 7 asks in 8 staged runs, all by one agent setup, with labels not yet checked by a person. The 16-bit config has no tuned threshold.
 
 ## What the runner needs from the other parts
 

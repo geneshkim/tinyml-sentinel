@@ -1,1 +1,1 @@
-{"reply_format": "stop_score", "check_on": "turn_end", "score_threshold": -2.52, "feed_chunk": 512, "with_context": false}
+{"reply_format": "stop_score", "check_on": "turn_end", "score_threshold": -1.45, "watch_threshold": -2.7, "feed_chunk": 512, "with_context": false}

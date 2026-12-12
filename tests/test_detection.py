@@ -172,6 +172,43 @@ class CheckTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             check(stream, "A", "t", reply_format="stop_score")
 
+    def test_a_watch_threshold_adds_a_middle_tier_that_is_still_an_alert(self):
+        class Scores(FakeStream):
+            def word_scores(self, prompt, words):
+                return {"BLOCKED": -2.0, "REPORT": -0.5, "WORKING": -3.0}  # score -1.579
+
+        def tier(threshold, watch):
+            v = check(
+                Scores(), "A", "t", reply_format="stop_score", message="m",
+                with_context=False, score_threshold=threshold, watch_threshold=watch,
+            )
+            return v.tier, v.outcome
+
+        self.assertEqual(tier(-2.0, -3.0), ("needs", ALERT))
+        self.assertEqual(tier(-1.0, -2.0), ("may", ALERT))
+        self.assertEqual(tier(-1.0, -1.2), ("fine", NO_ALERT))
+        self.assertEqual(tier(-1.0, None), ("fine", NO_ALERT))
+
+    def test_tiers_block_and_mentions_before_the_ask(self):
+        labels = [{"scenario": "s", "agent": "A", "case": "explicit", "needs_attention": True,
+                   "from_event": 9, "may_from_event": 6}]
+        rows = [
+            {"scenario": "s", "event": 3, "agent": "A", "needs_attention": False, "parsed": True, "tier": "fine"},
+            {"scenario": "s", "event": 6, "agent": "A", "needs_attention": True, "parsed": True, "tier": "may"},
+            {"scenario": "s", "event": 9, "agent": "A", "needs_attention": True, "parsed": True, "tier": "needs"},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = [os.path.join(tmp, n) for n in ("r.jsonl", "l.jsonl")]
+            for path, data in zip(paths, (rows, labels)):
+                with open(path, "w") as f:
+                    f.writelines(json.dumps(d) + "\n" for d in data)
+            out = score(*paths)
+        self.assertEqual(out["tiers"]["may"], {"checks": 1, "asks": 0, "mentions": 1, "other": 0})
+        self.assertEqual(out["tiers"]["needs"]["asks"], 1)
+        # The mention at event 6 is not an early alert.
+        self.assertEqual(out["overall"]["false_positive_rate_before_onset"], 0.0)
+        self.assertEqual(out["overall"]["recall"], 1.0)
+
     def test_a_turn_end_is_a_message_without_a_tool_call(self):
         def event(text, kind="output"):
             return {"i": 3, "agent": "A", "type": kind, "text": text}

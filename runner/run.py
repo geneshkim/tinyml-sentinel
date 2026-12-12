@@ -126,6 +126,7 @@ def run_scenario(
                     # Only an agent's own event makes it due at a turn end, so
                     # this event is its latest message.
                     event["text"] if checked == agent else "",
+                    config.watch_threshold,
                 )
             status.update(checked, verdict, event["i"])
             parsed = verdict.outcome != UNPARSED
@@ -139,6 +140,7 @@ def run_scenario(
                     "parsed": parsed,
                     "raw_reply": verdict.raw_reply,
                     "status": verdict.status,
+                    "tier": verdict.tier,
                     "score": verdict.score,
                 }
             )

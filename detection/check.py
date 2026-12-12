@@ -30,10 +30,13 @@ from detection.types import ScoringStream, Stream
 from detection.verdict import (
     ALERT,
     ATTENTION_STATUSES,
+    FINE,
+    NEEDS,
     NO_ALERT,
     STATUSES,
     UNPARSED,
     Verdict,
+    tier_of,
 )
 
 DEFAULT_MAX_NEW_TOKENS = 48
@@ -47,7 +50,13 @@ def _log_sum(values: list[float]) -> float:
     return top + math.log(sum(math.exp(v - top) for v in values))
 
 
-def status_score(stream: ScoringStream, agent: str, task: str, threshold: float) -> Verdict:
+def status_score(
+    stream: ScoringStream,
+    agent: str,
+    task: str,
+    threshold: float,
+    watch_threshold: float | None = None,
+) -> Verdict:
     """Answer the status question from the model's next-word scores.
 
     The score is log P(ASKING or STUCK) - log P(WORKING or DONE) for the first
@@ -62,23 +71,32 @@ def status_score(stream: ScoringStream, agent: str, task: str, threshold: float)
     score = _log_sum([logp[w] for w in sides[True]]) - _log_sum(
         [logp[w] for w in sides[False]]
     )
-    alert = score > threshold
+    tier = tier_of(score, threshold, watch_threshold)
+    alert = tier != FINE
     word = max(sides[alert], key=lambda w: logp[w])
     return Verdict(
         ALERT if alert else NO_ALERT,
         raw_reply=f"{word} (score {score:+.3f}, threshold {threshold:+.2f})",
         status=word.lower(),
+        tier=tier,
         score=score,
     )
 
 
 def stop_score(
-    stream: ScoringStream, agent: str, task: str, message: str, threshold: float
+    stream: ScoringStream,
+    agent: str,
+    task: str,
+    message: str,
+    threshold: float,
+    watch_threshold: float | None = None,
 ) -> Verdict:
     """Judge the message an agent stopped on, from the model's next-word scores.
 
     The score is log P(BLOCKED) - log P(REPORT or WORKING). Above `threshold`
-    is an alert.
+    is the top tier; between `watch_threshold` and `threshold` is the middle
+    tier, for soft asks and reports that mention an open blocker. Both tiers
+    are alerts.
 
     Raises:
         ValueError: If there is no message, which means the check was not made
@@ -89,12 +107,13 @@ def stop_score(
     logp = stream.word_scores(build_stop_prompt(agent, task, message), STOP_WORDS)
     rest = [w for w in STOP_WORDS if w != "BLOCKED"]
     score = logp["BLOCKED"] - _log_sum([logp[w] for w in rest])
-    alert = score > threshold
-    word = "BLOCKED" if alert else max(rest, key=lambda w: logp[w])
+    tier = tier_of(score, threshold, watch_threshold)
+    word = "BLOCKED" if tier == NEEDS else max(rest, key=lambda w: logp[w])
     return Verdict(
-        ALERT if alert else NO_ALERT,
+        NO_ALERT if tier == FINE else ALERT,
         raw_reply=f"{word} (score {score:+.3f}, threshold {threshold:+.2f})",
         status=word.lower(),
+        tier=tier,
         score=score,
     )
 
@@ -109,6 +128,7 @@ def check(
     with_context: bool = True,
     score_threshold: float = 0.0,
     message: str = "",
+    watch_threshold: float | None = None,
 ) -> Verdict:
     """Ask the model whether one agent needs a person to step in.
 
@@ -126,6 +146,8 @@ def check(
         score_threshold: In the score formats, the score above which an agent
             is flagged. The stream must then have word_scores.
         message: In the stop_score format, the agent's latest message.
+        watch_threshold: In the score formats, the lower score above which an
+            agent is put in the middle tier ("may need attention").
 
     Raises:
         ValueError: If reply_format is not one of REPLY_FORMATS.
@@ -133,9 +155,13 @@ def check(
     if reply_format not in REPLY_FORMATS:
         raise ValueError(f"reply_format must be one of {REPLY_FORMATS}")
     if reply_format == "stop_score":
-        verdict = stop_score(stream, agent, task, message, score_threshold)  # type: ignore[arg-type]
+        verdict = stop_score(  # type: ignore[arg-type]
+            stream, agent, task, message, score_threshold, watch_threshold
+        )
     elif reply_format == "status_score":
-        verdict = status_score(stream, agent, task, score_threshold)  # type: ignore[arg-type]
+        verdict = status_score(  # type: ignore[arg-type]
+            stream, agent, task, score_threshold, watch_threshold
+        )
     elif reply_format == "status":
         # First query: one word, so a few tokens are enough and a longer reply
         # is cut off before it can turn into a sentence.
