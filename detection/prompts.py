@@ -3,6 +3,7 @@ the tag style used in the stream and the wording of the question must match.
 """
 
 import hashlib
+import re
 
 from detection.types import Event
 
@@ -67,6 +68,14 @@ Reply with one word and nothing else: WORKING, ASKING, STUCK or DONE."""
 # message most like an ask, has somewhere to go.
 STOP_WORDS = ("BLOCKED", "REPORT", "WORKING")
 STOP_QUOTE_CHARS = 600  # an ask sits at the end of a message
+# One line per choice. The question is asked twice, with the choices in this
+# order and reversed, and the two scores are averaged: a small model leans
+# towards a choice by where it sits in the list, and the lean differs by order.
+STOP_CHOICES = {
+    "BLOCKED": "it has stopped short of what it was asked to do, and says it needs a person's answer, decision, approval or access before it can go on.",
+    "REPORT": "it did what it was asked and is reporting the result. Notes and optional suggestions do not count as being blocked.",
+    "WORKING": "it is running commands, editing, testing or fixing errors, or a person has just replied to it.",
+}
 STOP_PROMPT = """\
 The log above is recent output from coding agents. Each line starts with the agent's tag, such as {tag}.
 
@@ -78,12 +87,10 @@ These are agent {agent}'s most recent lines:
 >>>
 
 What is agent {agent} doing in those lines? Choose one:
-BLOCKED: it has stopped short of what it was asked to do, and says it needs a person's answer, decision, approval or access before it can go on.
-REPORT: it did what it was asked and is reporting the result. Notes and optional suggestions do not count as being blocked.
-WORKING: it is running commands, editing, testing or fixing errors, or a person has just replied to it.
+{choices}
 Judge only agent {agent}, and ignore the other agents.
 
-Reply with one word and nothing else: BLOCKED, REPORT or WORKING."""
+Reply with one word and nothing else: {first}, {second} or {third}."""
 
 # Asked only when the status needs attention, since that is when a person reads it.
 CONTEXT_PROMPT = """\
@@ -116,6 +123,7 @@ def prompt_fingerprint() -> str:
             CHECK_PROMPT,
             STATUS_PROMPT,
             STOP_PROMPT,
+            repr(STOP_CHOICES),
             str(STOP_QUOTE_CHARS),
             CONTEXT_PROMPT,
             RETRY_SUFFIX,
@@ -147,13 +155,39 @@ def is_turn_end(event: Event) -> bool:
     )
 
 
-def build_stop_prompt(agent: str, task: str, message: str) -> str:
-    """Build the question asked when an agent stops, quoting the end of its message."""
+def quote_tail(message: str) -> str:
+    """Return the end of a message, starting at a line or sentence.
+
+    A cut by character count can open mid-sentence; when the first 200
+    characters hold a line break or a sentence end, the quote starts after it.
+    """
+    text = message.strip()
+    if len(text) <= STOP_QUOTE_CHARS:
+        return text
+    tail = text[-STOP_QUOTE_CHARS:]
+    boundary = re.search(r"\n|(?<=[.:!?]) ", tail[:200])
+    return tail[boundary.end():].lstrip() if boundary else tail
+
+
+def build_stop_prompt(agent: str, task: str, message: str, reverse: bool = False) -> str:
+    """Build the question asked when an agent stops, quoting the end of its message.
+
+    Args:
+        agent: Tag of the agent that stopped.
+        task: The agent's start text.
+        message: The message it stopped on.
+        reverse: List the choices in the opposite order.
+    """
+    words = list(reversed(STOP_WORDS)) if reverse else list(STOP_WORDS)
     return STOP_PROMPT.format(
         agent=agent,
         tag=tag(agent),
         task=task.strip(),
-        recent=message.strip()[-STOP_QUOTE_CHARS:],
+        recent=quote_tail(message),
+        choices="\n".join(f"{w}: {STOP_CHOICES[w]}" for w in words),
+        first=words[0],
+        second=words[1],
+        third=words[2],
     )
 
 

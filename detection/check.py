@@ -93,7 +93,8 @@ def stop_score(
 ) -> Verdict:
     """Judge the message an agent stopped on, from the model's next-word scores.
 
-    The score is log P(BLOCKED) - log P(REPORT or WORKING). Above `threshold`
+    The score is log P(BLOCKED) - log P(REPORT or WORKING), averaged over the
+    question asked with its choices in both orders. Above `threshold`
     is the top tier; between `watch_threshold` and `threshold` is the middle
     tier, for soft asks and reports that mention an open blocker. Both tiers
     are alerts.
@@ -104,9 +105,13 @@ def stop_score(
     """
     if not message.strip():
         raise ValueError('stop_score needs the agent\'s message: set check_on to "turn_end"')
-    logp = stream.word_scores(build_stop_prompt(agent, task, message), STOP_WORDS)
     rest = [w for w in STOP_WORDS if w != "BLOCKED"]
-    score = logp["BLOCKED"] - _log_sum([logp[w] for w in rest])
+    both = [
+        stream.word_scores(build_stop_prompt(agent, task, message, reverse), STOP_WORDS)
+        for reverse in (False, True)
+    ]
+    score = sum(lp["BLOCKED"] - _log_sum([lp[w] for w in rest]) for lp in both) / 2
+    logp = {w: (both[0][w] + both[1][w]) / 2 for w in STOP_WORDS}
     tier = tier_of(score, threshold, watch_threshold)
     word = "BLOCKED" if tier == NEEDS else max(rest, key=lambda w: logp[w])
     return Verdict(

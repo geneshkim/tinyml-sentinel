@@ -172,6 +172,33 @@ class CheckTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             check(stream, "A", "t", reply_format="stop_score")
 
+    def test_stop_score_averages_the_question_over_both_choice_orders(self):
+        class Leans(FakeStream):
+            """A model that favours whichever choice is listed last."""
+
+            def word_scores(self, prompt, words):
+                self.prompts.append(prompt)
+                last = "BLOCKED" if prompt.rstrip().endswith("or BLOCKED.") else "WORKING"
+                return {w: (-0.5 if w == last else -3.0) for w in words}
+
+        stream = Leans()
+        verdict = check(stream, "A", "t", reply_format="stop_score", message="m", with_context=False)
+        self.assertEqual(len(stream.prompts), 2)
+        self.assertIn("BLOCKED, REPORT or WORKING.", stream.prompts[0])
+        self.assertIn("WORKING, REPORT or BLOCKED.", stream.prompts[1])
+        # forward: -3 - log(e^-3 + e^-0.5) = -2.579; reversed: -0.5 - log(2e^-3) = 1.807
+        self.assertAlmostEqual(verdict.score, (-2.579 + 1.807) / 2, places=3)
+
+    def test_the_quote_starts_at_a_sentence_when_the_message_is_cut(self):
+        from detection.prompts import quote_tail
+
+        self.assertEqual(quote_tail("  short.  "), "short.")
+        cut = quote_tail("Head. " * 150 + "I did not migrate it. Tell me which option you want.")
+        self.assertTrue(cut.startswith("Head. "))
+        self.assertTrue(cut.endswith("Tell me which option you want."))
+        self.assertLessEqual(len(cut), 600)
+        self.assertEqual(len(quote_tail("x" * 900)), 600)  # no boundary: the raw tail
+
     def test_a_watch_threshold_adds_a_middle_tier_that_is_still_an_alert(self):
         class Scores(FakeStream):
             def word_scores(self, prompt, words):
