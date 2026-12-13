@@ -68,3 +68,7 @@ How it was built: [`data/WORKBOOK.md`](data/WORKBOOK.md). Text for SDD 4.2.1:
 Sources: [RootSE](https://huggingface.co/datasets/dengdan1999/RootSE) (MIT) and
 [nebius/SWE-agent-trajectories](https://huggingface.co/datasets/nebius/SWE-agent-trajectories)
 (CC-BY-4.0), plus our own Claude Code runs on trap tasks (`data/own_tasks/`).
+
+## License
+
+Code: MIT (see `LICENSE`). `streaming/` adapts MIT HAN Lab's StreamingLLM, whose licence is kept in `streaming/STREAMING_LLM_LICENSE.txt`. Data: RootSE is MIT and the nebius trajectories are CC-BY-4.0; our own runs and labels are released under the same MIT licence.
