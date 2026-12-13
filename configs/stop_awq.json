@@ -2,7 +2,7 @@
   "reply_format": "stop_score",
   "check_on": "turn_end",
   "score_threshold": -1.0,
-  "watch_threshold": -2.1,
+  "watch_threshold": -1.7,
   "feed_chunk": 512,
   "with_context": false
 }
