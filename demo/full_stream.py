@@ -9,6 +9,7 @@ which runner.run.run_scenario records before it moves on.
 """
 
 import time
+from collections.abc import Sequence
 from typing import Any
 
 import torch
@@ -105,6 +106,37 @@ class FullStream:
         self._query_seconds += time.perf_counter() - start
         self._query_tokens += len(ids) + len(reply)
         return str(self._tokenizer.decode(reply, skip_special_tokens=True))
+
+    @torch.inference_mode()
+    def word_scores(self, prompt: str, words: Sequence[str]) -> dict[str, float]:
+        """Log probability that the reply to `prompt` starts with each word.
+
+        The same answer as streaming.Stream.word_scores gives, for the score
+        formats: one pass over the prompt, nothing generated, and the cache
+        left as it was.
+        """
+        first = {w: self._encode(w)[0] for w in words}
+        if len(set(first.values())) != len(first):
+            # Two words with one first token would share a score.
+            raise ValueError(f"{list(words)} must start with different tokens")
+        ids = self._encode(prompt + self._closing)
+        if self._seen + len(ids) + 1 > self._limit:
+            raise ContextOverflow(
+                f"{self._seen} tokens read; a question of {len(ids)} tokens does not fit "
+                f"in {self._limit}"
+            )
+        kept = self._seen
+        start = time.perf_counter()
+        try:
+            logp = torch.log_softmax(self._read(ids).reshape(-1).float(), dim=-1)
+            scores = {w: float(logp[token]) for w, token in first.items()}
+        finally:
+            # As in query: nothing from a check stays in the cache.
+            self._cache.crop(kept - self._seen)
+            self._seen = kept
+        self._query_seconds += time.perf_counter() - start
+        self._query_tokens += len(ids)
+        return scores
 
     @property
     def cache_bytes(self) -> int:

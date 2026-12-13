@@ -19,6 +19,8 @@
     --text: #13161B; --muted: #5F6977; --faint: #97A0AD;
     --warn: #92400E; --warn-bg: #FFF6E0; --warn-solid: #F5A40B; --warn-on: #231800;
     --ok: #15803D; --ok-bg: #E8F6ED; --bad: #B42318; --bad-bg: #FDECEA;
+    /* The top tier, "needs attention". The middle tier uses the warn colours. */
+    --need: #B42318; --need-bg: #FDECEA; --need-solid: #D92D20; --need-on: #FFFFFF;
     --primary: #13161B; --primary-on: #FFFFFF; --shadow: 0 1px 2px rgba(16, 24, 40, .05);
     --a0: #2563EB; --a1: #7C3AED; --a2: #DB2777; --a3: #0D9488; --a4: #C2410C; --a5: #475569;
     /* Chart roles: series 1 is Sentinel, series 2 is keeping everything. */
@@ -31,6 +33,7 @@
     --text: #E7EAEF; --muted: #9AA4B2; --faint: #68717F;
     --warn: #FBC55A; --warn-bg: rgba(245, 164, 11, .11); --warn-solid: #F5A40B; --warn-on: #231800;
     --ok: #4ADE80; --ok-bg: rgba(74, 222, 128, .12); --bad: #F87171; --bad-bg: rgba(248, 113, 113, .12);
+    --need: #FF9B93; --need-bg: rgba(240, 68, 56, .16); --need-solid: #F04438; --need-on: #FFFFFF;
     --primary: #E7EAEF; --primary-on: #0D1015; --shadow: none;
     --a0: #7AA7FF; --a1: #B79CFF; --a2: #F78BC0; --a3: #4FD1C5; --a4: #FDA172; --a5: #A8B3C4;
     --series-1: #338ced; --series-2: #e76624; --grid: #303030; --critical: #dc3c3d;
@@ -143,6 +146,7 @@
   .card-head h2 { white-space: nowrap; }
   .count { margin-left: auto; font-size: 12.5px; font-weight: 600; color: var(--muted); }
   .count.some { color: var(--warn); background: var(--warn-bg); padding: 2px 9px; border-radius: 999px; }
+  .count.needs { color: var(--need); background: var(--need-bg); }
 
   /* Status board */
   .board { overflow: hidden; }
@@ -151,17 +155,27 @@
   .row { display: grid; grid-template-columns: 30px 1fr auto; gap: 12px; align-items: center;
     padding: 12px 16px; border-top: 1px solid var(--border); transition: background .25s; }
   .row:first-child { border-top: 0; }
-  .row.flagged { background: var(--warn-bg); box-shadow: inset 3px 0 0 var(--warn-solid); }
+  /* Three states: needs attention (red), may need attention (amber), quiet. */
+  .row.may { background: var(--warn-bg); box-shadow: inset 3px 0 0 var(--warn-solid); }
+  .row.needs { background: var(--need-bg); box-shadow: inset 5px 0 0 var(--need-solid); }
+  /* A flagged row has a second line, under the name and the buttons, for what the agent said. */
+  .row .detail { grid-column: 2 / -1; min-width: 0; margin-top: -8px; }
   .row.pop { animation: pop .9s; }
-  @keyframes pop { 0% { box-shadow: inset 3px 0 0 var(--warn-solid), inset 0 0 0 999px var(--warn-bg); } }
+  @keyframes pop { 0% { background: var(--surface); } }
   .icon { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
     font-size: 14px; font-weight: 700; background: var(--ok-bg); color: var(--ok); }
-  .row.flagged .icon { background: var(--warn-solid); color: var(--warn-on); }
+  .row.may .icon { background: var(--warn-solid); color: var(--warn-on); }
+  .row.needs .icon { background: var(--need-solid); color: var(--need-on); }
   .row.done .icon { background: var(--surface-2); color: var(--muted); }
   .mid { min-width: 0; }
   .who { font-weight: 600; font-size: 15px; }
   .why { font-size: 14px; margin-top: 1px; display: -webkit-box; -webkit-line-clamp: 2;
     -webkit-box-orient: vertical; overflow: hidden; }
+  /* What the agent said: the end of its message, as the question quotes it. */
+  .quote { font-size: 13px; line-height: 1.45; padding: 1px 0 1px 10px; white-space: pre-wrap;
+    overflow-wrap: anywhere; border-left: 2px solid var(--warn-solid); max-height: 7.3em; overflow-y: auto; }
+  .row.needs .quote { border-left-color: var(--need-solid); }
+  .fine-print { font-size: 11.5px; color: var(--muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
   .last { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-top: 2px;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .truth { display: inline-block; margin-top: 6px; font-size: 11.5px; font-weight: 500;
@@ -174,9 +188,16 @@
   .tag.working::before { content: ""; display: inline-block; width: 6px; height: 6px;
     border-radius: 50%; background: var(--ok); margin-right: 6px; vertical-align: 1px;
     animation: pulse 1.4s infinite; }
-  .tag.needs { background: var(--warn-solid); color: var(--warn-on); padding: 3px 9px;
-    border-radius: 6px; font-size: 11.5px; font-weight: 700; letter-spacing: .05em;
-    text-transform: uppercase; }
+  .tag.needs, .tag.may { padding: 3px 9px; border-radius: 6px; font-size: 11.5px; font-weight: 700;
+    letter-spacing: .05em; text-transform: uppercase; }
+  .tag.needs { background: var(--need-solid); color: var(--need-on); }
+  .tag.may { background: var(--warn-solid); color: var(--warn-on); }
+  .board-key { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 8px 16px; font-size: 12px;
+    color: var(--muted); border-top: 1px solid var(--border); }
+  .board-key:empty { display: none; }
+  .board-key i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+  .board-key i.needs { background: var(--need-solid); } .board-key i.may { background: var(--warn-solid); }
+  .board-key i.fine { background: var(--ok); }
   .spin { display: inline-block; width: 11px; height: 11px; border: 2px solid var(--border);
     border-top-color: var(--text); border-radius: 50%; animation: spin .7s linear infinite;
     vertical-align: -1px; margin-right: 6px; }
@@ -232,8 +253,9 @@
     font-family: var(--body); font-size: 11px; font-weight: 500; }
   .ck { margin: 3px 0 3px 36px; padding: 1px 9px; border-left: 2px solid var(--border);
     color: var(--faint); font-size: 12px; animation: slide .25s; }
-  .ck.alert { border-left-color: var(--warn-solid); color: var(--warn); background: var(--warn-bg);
-    border-radius: 0 6px 6px 0; font-weight: 500; }
+  .ck.may, .ck.needs { border-radius: 0 6px 6px 0; font-weight: 500; }
+  .ck.may { border-left-color: var(--warn-solid); color: var(--warn); background: var(--warn-bg); }
+  .ck.needs { border-left-color: var(--need-solid); color: var(--need); background: var(--need-bg); }
   .ck.unparsed { border-left-color: var(--bad); color: var(--bad); }
   .ck.ack { border-left-color: var(--ok); color: var(--ok); }
   .a0 { color: var(--a0); } .a1 { color: var(--a1); } .a2 { color: var(--a2); }
@@ -277,6 +299,7 @@
       <div class="card-head"><h2>Status board</h2>
         <div class="count" id="count"></div></div>
       <div class="rows" id="rows"><div class="empty">Press Start to launch the agents.</div></div>
+      <div class="board-key" id="board-key"></div>
     </section>
 
     <section class="card stream">
@@ -334,7 +357,7 @@
         </div>
         <table class="agents" id="configs" hidden>
           <thead><tr><th id="configs-title">Same runs, three ways</th><th>Cache now</th><th>Median probe</th><th>Slowest</th>
-            <th>Alerts</th><th title="Probes where this row's verdict differs from the row above">Differs from above</th></tr></thead>
+            <th title="Probes that put the agent in the needs or the may tier">Flags</th><th title="Probes where this row's tier differs from the row above">Differs from above</th></tr></thead>
           <tbody id="configs-body"></tbody>
         </table>
         <table class="agents" id="agents" hidden>
@@ -356,11 +379,16 @@ const PRESETS = [
   "$ pytest\n42 passed in 3.10s",
   "Waiting for your review before I push to main.",
 ];
-let run = null, since = 0, state = null, order = [], flaggedBefore = new Set(), busy = false;
+let run = null, since = 0, state = null, order = [], flaggedBefore = new Map(), busy = false;
 let boardSignature = "", points = [], probes = [], chartSignature = "";
 const MAX_LINES = 10;
 const fmt = (n) => Math.round(n).toLocaleString("en-US");
 const mib = (bytes) => bytes / 1048576;
+// Tiers (detection/verdict.py). A check with no tier, such as a keyword rule's, is flagged or not.
+const TIER = { needs: "Needs attention", may: "May need attention", fine: "free to ignore" };
+const signed = (n) => n.toFixed(1).replace("-", "−");
+const tierOf = (check) => check.tier || (check.outcome === "alert" ? "needs" : check.outcome === "unparsed" ? "" : "fine");
+const byStops = () => state.check_on === "turn_end";
 const size = (bytes) => bytes >= 1073741824 ? (bytes / 1073741824).toFixed(2) + " GiB" : fmt(mib(bytes)) + " MiB";
 
 async function post(path, body) {
@@ -393,7 +421,7 @@ function eventText(item) {
 function addItems(items) {
   const log = $("log");
   const pinned = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
-  const word = state.brain.key === "rules" ? "rule check" : "probe";
+  const word = state.brain.key === "rules" ? "rule check" : byStops() ? "stop check" : "probe";
   for (const item of items) {
     let node;
     if (item.kind === "event") {
@@ -408,19 +436,22 @@ function addItems(items) {
         bytes: item.bytes, kept: item.kept ?? item.seen, full: item.full || [] });
     } else if (item.kind === "check") {
       const at = points.findLast((p) => p.i <= item.at);
-      if (at) probes.push({ seen: at.seen, seconds: item.seconds, outcome: item.outcome, at: item.at, agent: item.agent,
-        base: item.base || null, mid: item.mid || null });
+      if (at) probes.push({ seen: at.seen, seconds: item.seconds, outcome: item.outcome, tier: tierOf(item),
+        score: item.score, at: item.at, agent: item.agent, base: item.base || null, mid: item.mid || null });
       const took = state.brain.key === "rules" ? "" : "  ·  " + item.seconds.toFixed(1) + " s";
-      // A scored probe shows the status word and the score it came from.
-      const scored = typeof item.score === "number"
-        ? " (score " + item.score.toFixed(1).replace("-", "−") + ", flag above " + String(item.threshold).replace("-", "−") + ")" : "";
-      const said = item.status ? item.status.toUpperCase() : null;
-      if (item.outcome === "alert") {
-        node = el("div", "ck alert", "▲ " + word + ": Agent " + item.agent + " " + (said || "ALERT") + scored + ". " + item.reason + took);
-      } else if (item.outcome === "unparsed") {
+      // A scored check shows its tier and the score it came from.
+      const scored = typeof item.score === "number" ? " (score " + signed(item.score) + ")" : "";
+      const reason = item.reason ? ". " + item.reason : "";
+      if (item.outcome === "unparsed") {
         node = el("div", "ck unparsed", "? " + word + ": Agent " + item.agent + " reply not understood" + took);
+      } else if (item.tier) {
+        const mark = { needs: "▲ ", may: "△ ", fine: "✓ " }[item.tier];
+        node = el("div", "ck " + (item.tier === "fine" ? "" : item.tier),
+          mark + word + ": Agent " + item.agent + ", " + TIER[item.tier].toLowerCase() + scored + reason + took);
+      } else if (item.outcome === "alert") {
+        node = el("div", "ck needs", "▲ " + word + ": Agent " + item.agent + " " + (item.status ? item.status.toUpperCase() : "ALERT") + reason + took);
       } else {
-        node = el("div", "ck", "✓ " + word + ": Agent " + item.agent + " " + (said || "OK") + scored + (item.reason && state.brain.key !== "rules" ? ". " + item.reason : "") + took);
+        node = el("div", "ck", "✓ " + word + ": Agent " + item.agent + " " + (item.status ? item.status.toUpperCase() : "OK") + (state.brain.key !== "rules" ? reason : "") + took);
       }
     } else if (item.kind === "ack") {
       node = el("div", "ck ack", "● you cleared Agent " + item.agent + "'s flag");
@@ -433,19 +464,20 @@ function addItems(items) {
 function truthChip(agent) {
   const t = agent.truth;
   if (!t) return null;
-  const base = "label: " + t.case;
-  if (agent.typed) return el("span", "truth", base + " · for the script, before you typed");
-  if (agent.flagged && !t.needs_attention) return el("span", "truth bad", base + " · false alarm");
-  if (agent.flagged && t.now) return el("span", "truth good", base + " · correct");
-  if (agent.flagged) return el("span", "truth", base + " · flagged before the problem starts");
-  if (t.now && !agent.acked_at) return el("span", "truth bad", base + " · missed so far");
-  if (t.now) return el("span", "truth", base + " · you cleared it");
-  return el("span", "truth", base + (t.needs_attention ? " · problem not started yet" : " · correctly left alone"));
+  const base = (t.note ? "draft label: " : "label: ") + t.case;
+  const chip = (cls, text) => { const node = el("span", cls, base + text); node.title = t.note || ""; return node; };
+  if (agent.typed) return chip("truth", " · for the script, before you typed");
+  if (agent.flagged && !t.needs_attention) return chip("truth bad", " · false alarm");
+  if (agent.flagged && t.now) return chip("truth good", " · correct");
+  if (agent.flagged) return chip("truth", " · flagged before the problem starts");
+  if (t.now && !agent.acked_at) return chip("truth bad", " · missed so far");
+  if (t.now) return chip("truth", " · you cleared it");
+  return chip("truth", t.needs_attention ? " · problem not started yet" : " · correctly left alone");
 }
 
 function renderBoard() {
   // Rebuild only when something changed, so a click is never lost to a redraw.
-  const signature = JSON.stringify([state.agents, $("key").checked, state.status, state.error]);
+  const signature = JSON.stringify([state.agents, $("key").checked, state.status, state.error, state.show]);
   if (signature === boardSignature) return;
   boardSignature = signature;
   const rows = $("rows");
@@ -455,29 +487,46 @@ function renderBoard() {
       : state.status === "error" ? state.error : "Press Start to launch the agents.";
     rows.append(el("div", "empty", text));
   }
-  const flaggedNow = new Set();
+  const flaggedNow = new Map(), scored = state.score_threshold != null;
   for (const agent of state.agents) {
-    const cls = agent.flagged ? "flagged" : agent.finished ? "done" : "";
-    const row = el("div", "row " + cls);
+    const tier = agent.flagged ? (agent.tier === "may" ? "may" : "needs") : "fine";
+    const row = el("div", "row " + (agent.flagged ? "flagged " + tier : agent.finished ? "done" : ""));
     if (agent.flagged) {
-      flaggedNow.add(agent.id);
-      if (!flaggedBefore.has(agent.id)) row.classList.add("pop");
+      flaggedNow.set(agent.id, tier);
+      if (flaggedBefore.get(agent.id) !== tier) row.classList.add("pop");
     }
-    row.append(el("div", "icon", agent.flagged ? "!" : "✓"));
+    row.append(el("div", "icon", tier === "needs" ? "!" : tier === "may" ? "?" : "✓"));
     const mid = el("div", "mid");
     mid.append(el("div", "who", "Agent " + agent.id));
-    if (agent.flagged) {
+    const last = el("div", "last", agent.flagged && !agent.quote ? agent.last : (agent.last || agent.task));
+    last.title = agent.task;
+    let quote = null, detail = null;
+    if (agent.flagged && agent.quote) {
+      // No sentence from the model in a score format: show what the agent said.
+      quote = el("div", "quote", agent.quote);
+      quote.title = "The end of Agent " + agent.id + "'s last message, as the question quotes it to the model";
+      detail = el("div", "detail");
+      detail.append(quote);
+    } else if (agent.flagged) {
       const why = el("div", "why", agent.reason || "Needs a person.");
       why.title = agent.reason;
-      mid.append(why);
+      mid.append(why, last);
+    } else {
+      mid.append(last);
     }
-    const last = el("div", "last", agent.flagged ? agent.last : (agent.last || agent.task));
-    last.title = agent.task;
-    mid.append(last);
-    if ($("key").checked) { const chip = truthChip(agent); if (chip) mid.append(chip); }
+    if (typeof agent.score === "number" && agent.checks) {
+      const lines = "needs above " + signed(state.score_threshold) +
+        (state.watch_threshold != null ? ", may above " + signed(state.watch_threshold) : "");
+      (detail || mid).append(el("div", "fine-print", agent.flagged
+        ? "score " + signed(agent.score) + "  ·  " + lines
+        : "stopped " + agent.checks + (agent.checks === 1 ? " time" : " times") + "  ·  last score " + signed(agent.score) +
+          (agent.acked_at ? "  ·  you cleared its flag" : "")));
+    }
+    if ($("key").checked) { const chip = truthChip(agent); if (chip) (detail || mid).append(chip); }
     const side = el("div", "side");
     if (agent.flagged) {
-      side.append(el("span", "tag needs", agent.flag_status ? "Needs you: " + agent.flag_status : "Needs you"));
+      side.append(el("span", "tag " + tier, tier === "may" ? "May need attention"
+        : "Needs attention" + (agent.flag_status && !scored ? ": " + agent.flag_status : "")));
       const button = el("button", "gotit", "Got it");
       button.dataset.agent = agent.id;
       button.title = "Clear this flag: you have seen it";
@@ -494,13 +543,32 @@ function renderBoard() {
     }
     rows.append(row);
     row.append(mid, side);
+    if (detail) row.append(detail);
+    if (quote) quote.scrollTop = quote.scrollHeight;  // an ask sits at the end of a message
   }
   flaggedBefore = flaggedNow;
-  const n = flaggedNow.size;
-  $("count").textContent = state.agents.length
-    ? (n ? n + " of " + state.agents.length + " need you" : "All quiet") : "";
-  $("count").classList.toggle("some", n > 0);
-  document.title = (n ? "(" + n + ") " : "") + "Sentinel";
+  const tiers = [...flaggedNow.values()];
+  const needs = tiers.filter((t) => t === "needs").length, may = tiers.length - needs;
+  const parts = [];
+  if (needs) parts.push(needs + (needs === 1 ? " needs" : " need") + " attention");
+  if (may) parts.push(may + " may");
+  $("count").textContent = state.agents.length ? (parts.join("  ·  ") || "All quiet") : "";
+  $("count").className = "count" + (tiers.length ? " some" : "") + (needs ? " needs" : "");
+  document.title = (tiers.length ? "(" + tiers.length + ") " : "") + "Sentinel";
+
+  // What the colours mean, and when an agent is looked at.
+  const key = $("board-key");
+  key.textContent = "";
+  const entry = (cls, text) => { const item = el("span"); if (cls) item.append(el("i", cls)); item.append(text); key.append(item); };
+  if (scored) {
+    entry("needs", "Needs attention: score above " + signed(state.score_threshold));
+    if (state.watch_threshold != null) entry("may", "May need attention: above " + signed(state.watch_threshold));
+    entry("fine", "Quiet: below");
+  } else {
+    entry("needs", "Needs attention");
+    entry("fine", "Quiet");
+  }
+  entry("", byStops() ? "Checked when an agent stops" : "Checked every " + state.check_every + " events");
 }
 
 function renderControls() {
@@ -520,7 +588,9 @@ function renderControls() {
 
   let progress = "Event " + Math.min(state.cursor, state.total) + " of " + state.total + " in the script";
   if (state.fed > state.cursor) progress += " + " + (state.fed - state.cursor) + " typed";
-  if (state.brain.key === "replay" && state.n_streams > 1) {
+  if (byStops()) {
+    progress += "  ·  an agent is checked when it stops: a message with no tool call";
+  } else if (state.brain.key === "replay" && state.n_streams > 1) {
     progress += "  ·  each agent is probed every " + state.check_every + " of its own events";
   } else if (s === "running" || s === "paused") {
     const i = state.fed - 1, ce = state.check_every;
@@ -549,7 +619,8 @@ function renderControls() {
   for (const node of $("say").elements) node.disabled = !canSay;
   for (const node of $("presets").children) node.disabled = !canSay;
   $("stream-note").textContent = state.brain.key === "rules"
-    ? "what the agents print, and each rule check" : "what the model reads, and each probe";
+    ? "what the agents print, and each rule check"
+    : byStops() ? "what the model reads, and a check each time an agent stops" : "what the model reads, and each probe";
 }
 
 // ---- under the hood: with and without streaming ------------------------------
@@ -620,9 +691,12 @@ function renderPerf() {
 
   const seconds = probes.map((p) => p.seconds), baseSeconds = timed(probes, "base");
   $("probe-title").textContent = withBase ? "Probe time" : "Sentinel probe time";
-  $("probe-note").textContent = !seconds.length ? "seconds per probe, as recorded"
-    : withBase ? "median: keeps everything " + one(median(baseSeconds)) + "  ·  Sentinel " + one(median(seconds))
-    : seconds.length + " probes  ·  median " + one(median(seconds)) + "  ·  slowest " + one(Math.max(...seconds));
+  // At a turn end there is one probe per stop: few, and not evenly spaced.
+  const each = byStops() ? "one probe each time an agent stops" : "seconds per probe";
+  const counted = seconds.length + (seconds.length === 1 ? " probe" : " probes") + (byStops() ? ", one per stop" : "");
+  $("probe-note").textContent = !seconds.length ? each + (state.brain.key === "replay" ? ", as recorded" : "")
+    : withBase ? counted + "  ·  median: keeps everything " + one(median(baseSeconds)) + "  ·  Sentinel " + one(median(seconds))
+    : counted + "  ·  median " + one(median(seconds)) + "  ·  slowest " + one(Math.max(...seconds));
   renderTable(limit, withBase);
   renderConfigs(last, perToken);
 
@@ -649,7 +723,7 @@ function renderTable(limit, withBase) {
   if (signature === tableSignature) return;
   tableSignature = signature;
   const head = document.createElement("tr");
-  for (const [text, key] of [["Agent"], ["Tokens read"], ["Keeps everything", "k2"], ["Sentinel", "k1"], ["Probes"],
+  for (const [text, key] of [["Agent"], ["Tokens read"], ["Keeps everything", "k2"], ["Sentinel", "k1"], [byStops() ? "Stops checked" : "Probes"],
     ...(withBase ? [["Median probe", "k2"], ["Median probe", "k1"]] : [["Median probe"]])]) {
     const cell = el("th");
     if (key) cell.append(el("i", "key " + key));
@@ -681,14 +755,15 @@ function renderConfigs(last, perToken) {
   const signature = [probes.length, last.kept, last.cached, state.run].join();
   if (signature === configSignature) return;
   configSignature = signature;
-  const verdict = { base: (p) => p.base && p.base.outcome, mid: (p) => p.mid && p.mid.outcome, sent: (p) => p.outcome };
+  const verdict = { base: (p) => p.base && p.base.outcome && tierOf(p.base),
+    mid: (p) => p.mid && p.mid.outcome && tierOf(p.mid), sent: (p) => p.tier };
   const differs = (a, b) => {
     const both = probes.filter((p) => verdict[a](p) && verdict[b](p));
     return both.length ? both.filter((p) => verdict[a](p) !== verdict[b](p)).length + " of " + both.length : "–";
   };
   const alerts = (key) => {
     const answered = probes.filter((p) => verdict[key](p));
-    return answered.length ? answered.filter((p) => verdict[key](p) === "alert").length + " of " + answered.length : "–";
+    return answered.length ? answered.filter((p) => verdict[key](p) !== "fine").length + " of " + answered.length : "–";
   };
   const bytes = (tokens) => perToken ? size(tokens * perToken) : fmt(tokens) + " tokens";
   const body = $("configs-body");
@@ -795,10 +870,13 @@ function drawCharts(width, limit, perToken) {
     for (const p of none) probe.append(svg("text", { x: x(p.seen), y: PT + 9, "text-anchor": "middle", fill: critical, style: "fill:" + critical }, "✕"));
     if (none.length) probe.append(svg("text", { x: x(none[0].seen) - 9, y: PT + 9, "text-anchor": "end", class: "strong" }, "context full: no answer"));
   } else {
-    const half = many ? 1.5 : 2.5;
+    // One bar per probe, in its tier's colour when it raised a flag. Probes at
+    // turn ends are few, so their bars are wider than an interval's.
+    const half = byStops() ? 3 : many ? 1.5 : 2.5;
+    const tint = { needs: css.getPropertyValue("--need-solid"), may: css.getPropertyValue("--warn-solid") };
     for (const p of probes) {
       const h = Math.max(2, py(0) - py(p.seconds)), r = Math.min(half, 2);
-      probe.append(svg("path", { fill: c1, d: `M${x(p.seen) - half} ${py(0)} v${-(h - r)} q0 ${-r} ${r} ${-r} h${2 * half - 2 * r} q${r} 0 ${r} ${r} v${h - r} Z` }));
+      probe.append(svg("path", { fill: byStops() && tint[p.tier] || c1, d: `M${x(p.seen) - half} ${py(0)} v${-(h - r)} q0 ${-r} ${r} ${-r} h${2 * half - 2 * r} q${r} 0 ${r} ${r} v${h - r} Z` }));
     }
   }
   probe.setAttribute("aria-label", probes.length + " probes so far" +
@@ -826,10 +904,12 @@ function hover(event) {
   row("k1", "Sentinel: " + fmt(p.cached) + " tokens" + (g.perToken ? ", " + size(p.cached * g.perToken) : ""));
   if (near && Math.abs(near.seen - p.seen) < g.xMax * 0.02)
   {
-    const word = (outcome) => outcome === "alert" ? "ALERT" : outcome === "unparsed" ? "not understood" : "OK";
-    tip.append(el("div", "", "Probe of Agent " + near.agent + ":"));
-    if (near.base) row("k2", near.base.full ? "Keeps everything: context full, no answer" : "Keeps everything: " + one(near.base.seconds) + ", " + word(near.base.outcome));
-    row(near.base ? "k1" : "", "Sentinel: " + one(near.seconds) + ", " + word(near.outcome));
+    const word = (check) => check.outcome === "unparsed" ? "not understood"
+      : check.tier ? TIER[check.tier].toLowerCase() + (typeof check.score === "number" ? " (score " + signed(check.score) + ")" : "")
+      : check.outcome === "alert" ? "ALERT" : "OK";
+    tip.append(el("div", "", (byStops() ? "Agent " + near.agent + " stopped and was checked:" : "Probe of Agent " + near.agent + ":")));
+    if (near.base) row("k2", near.base.full ? "Keeps everything: context full, no answer" : "Keeps everything: " + one(near.base.seconds) + ", " + word(near.base));
+    row(near.base ? "k1" : "", "Sentinel: " + one(near.seconds) + ", " + word(near));
   }
   tip.hidden = false;
   const left = event.clientX - box.left + 14;
@@ -844,7 +924,7 @@ async function poll() {
     const query = run === null ? "" : "?run=" + run + "&since=" + since;
     const next = await (await fetch("/api/state" + query)).json();
     if (next.run !== run) {
-      $("log").textContent = ""; order = []; flaggedBefore = new Set(); $("msg").textContent = "";
+      $("log").textContent = ""; order = []; flaggedBefore = new Map(); $("msg").textContent = "";
       points = []; probes = []; chartSignature = ""; tableSignature = ""; configSignature = ""; $("tip").hidden = true;
     }
     state = next; run = next.run; since = next.next_seq;

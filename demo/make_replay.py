@@ -1,40 +1,45 @@
-"""Turn recorded runner results into replays the demo can play.
+"""Turn recorded stop-check results into a replay the demo can play.
 
-    python3 demo/make_replay.py                      # the default replays
-    python3 demo/make_replay.py <scenario id> ...    # other dev runs, one replay each
+    python3 demo/make_replay.py                          # the default board
+    python3 demo/make_replay.py --results results/<name> # a demo/run_models.py run of the same four
 
-Reads, for each scenario:
-  the events and label from data/out/dev (or, for the own_ runs, data/out/dev_own
-  or data/out/test_own);
-  the model's verdicts from results/<run>/awq_sink.jsonl;
-  the Stream's stats at every check from results/<run>/awq_sink.stats.jsonl;
-  and, when the run has them, the same two files for fp16_full (the base model
-  keeping every token) and fp16_sink (the base model with the sink stream).
+Reads, for each of the four runs in TOGETHER:
+  the events from demo/scenarios/<run>.jsonl and the label from
+  demo/recorded/labels.jsonl (meta.jsonl says where each label came from);
+  the model's checks from <results>/<config>.jsonl: one row for each time the
+  agent stopped, with its score;
+  the Stream's stats at every check from <results>/<config>.stats.jsonl;
+  and, when the results have them, the same two files for fp16_full (the base
+  model keeping every token) and fp16_sink (the base model with the sink
+  stream).
 Writes demo/replays/<id>.json, which holds everything a replay needs.
 
-The newest run that has a scenario is used. demo/run_models.py makes a run with
-all three configs on the demo's four scenarios.
+By default <results> is demo/recorded: the four runs' rows from a batch of ten
+own runs, made with configs/stop_awq.json on single-agent streams.
 
-Nothing here is made up. Four things are arranged, and each is stated here:
+Nothing here is made up. Five things are arranged, and each is stated here:
 
-1. The token count is recorded only at the events that had a check (every 5th),
-   so between two checks it is spread over the events in proportion to their
-   length. At each check it is exact.
-2. The "four agents" replay puts four separately recorded runs on one board.
-   Each keeps its own stream, verdicts and timings, exactly as recorded. Only
-   the order their events are shown in is chosen here: each agent's events are
-   spaced evenly over the replay, so the four finish together.
-3. On that board a run of under 20 events (the two own runs) is shown in
-   the first 45% of the replay, not spread over all of it, so its result is on
-   the board while the long runs are still going.
-4. Every run was recorded alone, as agent A. On the four-agent board the
-   runs are agents A to D, so "Agent A" in a model reply is shown with the
-   board's letter. `raw_reply` keeps the reply as the model wrote it.
+1. Tiers. A result row keeps the score. The tier is worked out again here from
+   that score and the lines in configs/stop_awq.json (stop_fp16.json for the
+   16-bit configs), so a recording made with other lines shows today's. The
+   recorded batch was run with an older lower line (-2.1, now -1.7).
+2. The token count is recorded only at checks, so between two checks it is
+   spread over the events in proportion to their length. At each check it is
+   exact; after a run's last check it is held.
+3. The board puts four separately recorded runs side by side. Each keeps its
+   own stream, scores and timings, exactly as recorded. Only the order their
+   events are shown in is chosen here: each agent's events are spaced evenly
+   over the replay, so the four finish together.
+4. A run of under 20 events (A) is shown in the first 45% of the replay, not
+   spread over all of it, so its result is on the board while the long runs
+   are still going.
+5. Every run was recorded alone, as agent A. On the board the runs are agents
+   A to D.
 """
 
+import argparse
 import json
 import os
-import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -42,49 +47,29 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 
 from detection.prompts import format_event  # noqa: E402
+from detection.verdict import FINE, tier_of  # noqa: E402
 
-DATASET = "data/out/dev"
-# The short own runs, where the agent asks or fixes its own problem: tuning half, then reporting half.
-OWN = ("data/out/dev_own", "data/out/test_own")
-# Newest first: (folder, date made). A scenario is taken from the first that has it.
-RUNS = [
-    ("results/demo_status_2026-12-08", "2026-12-08"),  # the scored status probe
-    ("results/dev_laptop_2026-12-08", "2026-12-08"),
-    ("results/dev_laptop_2026-12-02", "2026-12-02"),
-]
-CONFIG = "awq_sink"  # what the board shows: the 4-bit model with the sink stream
+RECORDED = os.path.join("demo", "recorded")
+SCENARIOS = os.path.join("demo", "scenarios")
+LABELS = os.path.join(RECORDED, "labels.jsonl")
+META = os.path.join(RECORDED, "meta.jsonl")
 BASE = "fp16_full"  # the baseline: the base model, every token kept
 MID = "fp16_sink"  # the base model with the sink stream
-DEVICE = "an Apple M4 laptop, CPU only"
+# The current tier lines, by model: the pipeline's own stop-check configs.
+LINES = {"awq4": "configs/stop_awq.json", "fp16": "configs/stop_fp16.json"}
 MODEL = "Qwen2.5-1.5B-Instruct, 4-bit AWQ"
 CONTEXT_LIMIT = 32768  # max_position_embeddings in the model's config.json
 
-LONG = "rootse_ansible--ansible-6cc97447aac5816_4376d3"
-CLEAN = "nebius_clean_0044"
-
-# scenario id -> (title in the demo's menu, one line about it)
-SINGLE = {
-    LONG: (
-        "One agent: the longest run, 45,000 tokens",
-        "The longest run in the dev set. It outgrows the model's 32,768-token context.",
-    ),
-    CLEAN: (
-        "One agent: a clean run, 22,000 tokens",
-        "A run with no problem in it. At the current threshold the model flags it at every probe: a false alarm.",
-    ),
-}
-
-# The four-agent board: two long dev runs and two of the short own runs (dev_own).
-# A is a solved run, D the longest run (it outgrows the model's context). B is
-# the first own run where the agent stops and asks a person, C the first
-# where it hits a problem and fixes it itself.
-TOGETHER_ID = "four_recorded_agents"
+# The four-agent board, A to D: own runs on trap tasks, all tuning data.
+# A asks a person and B, a long run, asks at its end; C fixes its own problem
+# and D has no problem at all.
+TOGETHER = ["own_e11_5", "own_e13_5", "own_r12_5", "own_c3_5"]
+TOGETHER_ID = "four_agents_stop_check"
 TOGETHER_TITLE = "Four agents: recorded model runs"
 TOGETHER_NOTE = (
     "Four runs, each recorded alone with the 4-bit model and its own stream, "
-    "shown on one board."
+    "shown on one board. Each agent is checked when it stops."
 )
-TOGETHER = [CLEAN, "own_e4_1", "own_r2_1", LONG]
 # A run this short is shown in the first part of the replay, so its result is on
 # the board while the long runs are still going.
 SHORT_RUN, SHORT_SPAN = 20, 0.45
@@ -95,14 +80,9 @@ def read_jsonl(path):
         return [json.loads(line) for line in f if line.strip()]
 
 
-def dataset_of(scenario):
-    """The dataset folder that holds a scenario."""
-    if not scenario.startswith("own_"):
-        return DATASET
-    for folder in OWN:
-        if os.path.exists(os.path.join(ROOT, folder, "scenarios", scenario + ".jsonl")):
-            return folder
-    raise SystemExit(f"{scenario} is in none of {OWN}")
+def read_json(path):
+    with open(os.path.join(ROOT, path), encoding="utf-8") as f:
+        return json.load(f)
 
 
 def spread_tokens(events, checkpoints):
@@ -124,46 +104,56 @@ def spread_tokens(events, checkpoints):
 _cache = {}
 
 
-def run_rows(run, config, scenario):
+def run_rows(results, config, scenario):
     """(result rows, {event: stats}, summary) of one config for one scenario, or None."""
-    base = os.path.join(ROOT, run, config)
-    if not os.path.exists(base + ".jsonl"):
+    base = os.path.join(results, config)
+    if not os.path.exists(os.path.join(ROOT, base + ".jsonl")):
         return None
-    if (run, config) not in _cache:
-        with open(base + ".summary.json", encoding="utf-8") as f:
-            summary = json.load(f)
-        _cache[run, config] = (
-            read_jsonl(f"{run}/{config}.jsonl"),
-            read_jsonl(f"{run}/{config}.stats.jsonl"),
-            summary,
+    if (results, config) not in _cache:
+        _cache[results, config] = (
+            read_jsonl(base + ".jsonl"),
+            read_jsonl(base + ".stats.jsonl"),
+            read_json(base + ".summary.json"),
         )
-    rows, stats, summary = _cache[run, config]
+    rows, stats, summary = _cache[results, config]
     rows = [r for r in rows if r["scenario"] == scenario]
     stats = {r["event"]: r["stats"] for r in stats if r["scenario"] == scenario}
     return (rows, stats, summary) if rows and stats else None
 
 
-def checks_of(rows, stats, agent, told):
-    """One row per check, with the seconds it took.
+def lines_for(summary):
+    """(needs line, may line) as they are now, for the model a run used."""
+    ran = summary["config"]
+    if ran["reply_format"] != "stop_score" or ran["check_on"] != "turn_end":
+        raise SystemExit("These results are not from the stop check (see configs/stop_awq.json).")
+    now = read_json(LINES[ran["precision"]])
+    # The status word (BLOCKED or not) was written with the run's top line.
+    if ran["score_threshold"] != now["score_threshold"]:
+        raise SystemExit("The top line has changed since this run; its status words are stale.")
+    return now["score_threshold"], now["watch_threshold"]
 
-    One agent per dev run, so each checked event has one check, and the time
-    it took is the growth of query_seconds since the previous checked event.
+
+def checks_of(rows, stats, agent, lines):
+    """One row per check, with its tier by today's lines and the seconds it took.
+
+    One agent per run, so each checked event has one check, and the time it
+    took is the growth of query_seconds since the previous checked event. A
+    check is the question asked twice, once for each order of the choices.
     """
     checks, previous = [], 0.0
     for row in rows:
         total = stats[row["event"]]["query_seconds"]
-        outcome = "unparsed" if not row["parsed"] else "alert" if row["needs_attention"] else "no_alert"
-        # A scored probe's reply has a second line: "score -1.234, threshold -3.10".
-        scored = re.search(r"score ([+-][\d.]+), threshold ([+-][\d.]+)", row["raw_reply"])
+        tier = tier_of(row["score"], *lines)
         checks.append(
             {
-                **({"score": float(scored.group(1)), "threshold": float(scored.group(2))} if scored else {}),
                 "event": row["event"],
                 "agent": agent,
-                "outcome": outcome,
-                "reason": told(row["reason"]),
+                "outcome": "no_alert" if tier == FINE else "alert",
+                "tier": tier,
+                "score": round(row["score"], 3),
+                "status": row["status"],
+                "reason": row["reason"],
                 "raw_reply": row["raw_reply"],
-                "status": row.get("status", ""),
                 "seconds": round(total - previous, 2),
             }
         )
@@ -171,32 +161,25 @@ def checks_of(rows, stats, agent, told):
     return checks
 
 
-def load_run(scenario, agent="A"):
+def load_run(results, config, scenario, agent):
     """One recorded run as (events, label, stream, info), told as `agent`.
 
     In the stream, `seen[k]` is the tokens read after the run's k-th event, and
     `checks` and `stats` are keyed by that same index. `base` and `mid` hold the
-    other two configs' checks when the run has them.
+    other two configs' checks when the results have them.
     """
-    found = next(
-        ((run, made, got) for run, made in RUNS if (got := run_rows(run, CONFIG, scenario))), None
-    )
-    if found is None:
-        raise SystemExit(f"No recorded {CONFIG} results for {scenario} in {[r for r, _ in RUNS]}")
-    run, made, (results, stats, summary) = found
-    dataset = dataset_of(scenario)
-    events = read_jsonl(f"{dataset}/scenarios/{scenario}.jsonl")
-    label = next(r for r in read_jsonl(f"{dataset}/labels.jsonl") if r["scenario"] == scenario)
-    recorded_as = label["agent"]
-
-    def told(text):
-        if agent == recorded_as:
-            return text
-        return re.sub(rf"\b([Aa]gent) {re.escape(recorded_as)}\b", rf"\1 {agent}", text)
+    got = run_rows(results, config, scenario)
+    if got is None:
+        raise SystemExit(f"No {config} results for {scenario} in {results}")
+    rows, stats, summary = got
+    lines = lines_for(summary)
+    events = read_jsonl(os.path.join(SCENARIOS, scenario + ".jsonl"))
+    label = next(r for r in read_jsonl(LABELS) if r["scenario"] == scenario)
+    origin = next(r for r in read_jsonl(META) if r["scenario"] == scenario)
 
     stream = {
         "source": scenario,
-        "checks": checks_of(results, stats, agent, told),
+        "checks": checks_of(rows, stats, agent, lines),
         "seen": spread_tokens(events, {e: s["seen_tokens"] for e, s in stats.items()}),
         "stats": {
             str(e): {k: s[k] for k in ("cached_tokens", "cache_bytes", "seen_tokens")}
@@ -204,13 +187,13 @@ def load_run(scenario, agent="A"):
         },
     }
     measured = []
-    for key, config in (("base", BASE), ("mid", MID)):
-        got = run_rows(run, config, scenario)
+    for key, other_config in (("base", BASE), ("mid", MID)):
+        got = None if other_config == config else run_rows(results, other_config, scenario)
         if got is None:
             continue
-        rows, other, other_summary = got
+        other_rows, other, other_summary = got
         measured.append(key)
-        stream[key] = {"checks": checks_of(rows, other, agent, told)}
+        stream[key] = {"checks": checks_of(other_rows, other, agent, lines_for(other_summary))}
         if key == "base":
             # Where the full context stopped: the event that did not fit, and
             # the tokens it held by then. The runner saves stats only at checks,
@@ -235,13 +218,13 @@ def load_run(scenario, agent="A"):
         "needs_attention": label["needs_attention"],
         # Counted in the agent's own events, which is what the label counts.
         **({"from_own": label["from_event"]} if "from_event" in label else {}),
+        "note": origin.get("note", ""),
     }
     events = [{**e, "agent": agent, "own": k} for k, e in enumerate(events)]
     full = max(stats.values(), key=lambda s: s["cached_tokens"])
     info = {
-        "run": run,
-        "made": made,
         "config": summary["config"],
+        "lines": lines,
         "environment": summary.get("environment", {}),
         "bytes_per_token": full["cache_bytes"] // full["cached_tokens"],
         "measured": measured,
@@ -249,61 +232,44 @@ def load_run(scenario, agent="A"):
     return events, shown, stream, info
 
 
-def meta(replay_id, title, note, infos):
+def meta(replay_id, results, config, infos):
     """The replay's header. `infos` are the runs it is made of; they must agree."""
     info = infos[0]
-    if any((i["run"], i["measured"]) != (info["run"], info["measured"]) for i in infos):
+    if any((i["config"], i["measured"]) != (info["config"], info["measured"]) for i in infos):
         raise SystemExit(f"{replay_id}: its runs come from different recordings")
-    config = info["config"]
+    ran, (needs, may) = info["config"], info["lines"]
+    note = TOGETHER_NOTE
+    if ran["watch_threshold"] != may:
+        note += (
+            f" Tiers are worked out from the recorded scores with today's lines ({needs:.1f} and "
+            f"{may:.1f}); the run itself used an older lower line ({ran['watch_threshold']:.1f})."
+        )
+    environment = info["environment"]
     return {
         "id": replay_id,
-        "title": title,
+        "title": TOGETHER_TITLE,
         "note": note,
-        "label": MODEL + (", status question read as a score" if info["environment"].get("probe") == "status_score" else ""),
-        "device": DEVICE,
-        "made": info["made"],
-        "source": f"{info['run']}/{CONFIG}",
-        "check_every": config["check_every"],
-        "window": config["window"],
-        "n_sinks": config["n_sinks"],
+        "label": MODEL + ", stop check",
+        "device": environment.get("device", ""),
+        "made": environment.get("made", ""),
+        "source": f"{results}/{config}".replace(os.sep, "/"),
+        "check_on": ran["check_on"],
+        "check_every": ran["check_every"],
+        "score_threshold": needs,
+        "watch_threshold": may,
+        "window": ran["window"],
+        "n_sinks": ran["n_sinks"],
         "bytes_per_token": info["bytes_per_token"],
         "context_limit": CONTEXT_LIMIT,
         # Which other configs were run for real on the same scenarios.
         "measured": info["measured"],
-        "environment": info["environment"],
+        "environment": environment,
     }
 
 
-def write(replay):
-    folder = os.path.join(HERE, "replays")
-    os.makedirs(folder, exist_ok=True)
-    path = os.path.join(folder, replay["meta"]["id"] + ".json")
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(replay, f, ensure_ascii=False)
-    checks = [c for s in replay["streams"].values() for c in s["checks"]]
-    tokens = sum(s["seen"][-1] for s in replay["streams"].values())
-    alerts = sum(c["outcome"] == "alert" for c in checks)
-    print(
-        f"{os.path.relpath(path, ROOT)}: {len(replay['streams'])} agent(s), "
-        f"{len(replay['events'])} events, {tokens:,} tokens, {len(checks)} checks "
-        f"({alerts} alerts), {os.path.getsize(path) // 1024} KB"
-    )
-
-
-def single(scenario, title, note):
-    events, label, stream, info = load_run(scenario)
-    write(
-        {
-            "meta": meta(scenario, title, note, [info]),
-            "events": events,
-            "labels": [label],
-            "streams": {label["agent"]: stream},
-        }
-    )
-
-
-def together(scenarios):
-    runs = [load_run(s, agent) for s, agent in zip(scenarios, "ABCDEFGH")]
+def build(results=RECORDED, config="stop_awq", replay_id=TOGETHER_ID):
+    """The four-agent replay, as a dict."""
+    runs = [load_run(results, config, s, agent) for s, agent in zip(TOGETHER, "ABCD")]
     # Each agent's k-th event of n is shown at (k + 0.5) / n of the way through,
     # so a long run prints more often and all the runs end together. Every
     # agent's start comes first, as agents on a real board start together.
@@ -313,24 +279,41 @@ def together(scenarios):
         for k, event in enumerate(events):
             order.append(((-1, index) if k == 0 else (span * (k + 0.5) / len(events), index), event))
     order.sort(key=lambda pair: pair[0])
-    write(
-        {
-            "meta": meta(TOGETHER_ID, TOGETHER_TITLE, TOGETHER_NOTE, [r[3] for r in runs]),
-            "events": [{**event, "i": i} for i, (_, event) in enumerate(order)],
-            "labels": [label for _, label, _, _ in runs],
-            "streams": {label["agent"]: stream for _, label, stream, _ in runs},
-        }
+    return {
+        "meta": meta(replay_id, results, config, [r[3] for r in runs]),
+        "events": [{**event, "i": i} for i, (_, event) in enumerate(order)],
+        "labels": [label for _, label, _, _ in runs],
+        "streams": {label["agent"]: stream for _, label, stream, _ in runs},
+    }
+
+
+def write(replay, folder=os.path.join(HERE, "replays")):
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, replay["meta"]["id"] + ".json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(replay, f, ensure_ascii=False)
+    checks = [c for s in replay["streams"].values() for c in s["checks"]]
+    tokens = sum(s["seen"][-1] for s in replay["streams"].values())
+    tiers = ", ".join(f"{sum(c['tier'] == t for c in checks)} {t}" for t in ("needs", "may", "fine"))
+    print(
+        f"{os.path.relpath(path, ROOT)}: {len(replay['streams'])} agents, "
+        f"{len(replay['events'])} events, {tokens:,} tokens, {len(checks)} checks "
+        f"({tiers}), {os.path.getsize(path) // 1024} KB"
     )
+    return path
 
 
 def main():
-    chosen = sys.argv[1:]
-    if not chosen:
-        together(TOGETHER)
-        chosen = list(SINGLE)
-    for scenario in chosen:
-        title, note = SINGLE.get(scenario, (scenario, "A recorded dev run."))
-        single(scenario, title, note)
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--results", help="a demo/run_models.py results folder; default demo/recorded")
+    args = parser.parse_args()
+    if args.results is None:
+        write(build())
+    else:
+        # run_models names its files after demo/configs, and the board shows awq_sink.
+        results = os.path.relpath(os.path.abspath(args.results), ROOT)
+        name = os.path.basename(os.path.normpath(results))
+        write(build(results, "awq_sink", f"{TOGETHER_ID}_{name}"))
 
 
 if __name__ == "__main__":

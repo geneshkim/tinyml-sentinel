@@ -1,14 +1,15 @@
-"""Run the model on chosen dev scenarios, once per config, on this machine.
+"""Run the model on chosen scenarios, once per config, on this machine.
 
-    .venv/bin/python demo/run_models.py --out results/<name> [--configs ...] [--scenarios ...]
-    .venv/bin/python demo/run_models.py --out results/<name> --dataset data/out/dev_own
-    .venv/bin/python demo/run_models.py --out results/<name> --probe status_score \
-        --dataset data/out/dev data/out/dev_own --scenarios <id> <id> ...
+    .venv/bin/python demo/run_models.py --out results/<name> [--configs ...]
+    .venv/bin/python demo/run_models.py --out results/<name> --dataset data/out/dev_own \
+        [--scenarios <id> <id> ...]
 
 --probe says how the model is asked:
-    written        the config's own format: the model writes ALERT or OK (default)
-    status_score   the status question, answered from a score and a threshold
-                   (demo/scored_stream.py); --threshold overrides THRESHOLDS
+    stop      the pipeline's stop check (default): an agent is checked when it
+              ends a turn, and the answer is a score put in one of three tiers.
+              The settings are read from configs/stop_awq.json for the 4-bit
+              model and configs/stop_fp16.json for the 16-bit one.
+    written   the config's own format: the model writes ALERT or OK, every 5 events
 
 For each config in demo/configs it runs runner.run.run over the chosen scenarios
 and writes the runner's usual files to --out: <config>.jsonl (one row per
@@ -19,7 +20,9 @@ check), <config>.stats.jsonl (the stream's stats at every checked event) and
     fp16_sink   the base model, sink stream        (streaming.Stream)
     awq_sink    the 4-bit AWQ model, sink stream   (streaming.Stream)
 
-The scenarios are read from data/ in this checkout. The configs
+With no --dataset the scenarios are the demo's four runs, read from
+demo/scenarios; demo/make_replay.py --results <out> then makes a replay of
+them. The configs
 run one after another in one process, so their times can be compared. Needs
 torch, transformers==5.21.0 and llmcompressor==0.15.0 (see demo/README.md).
 """
@@ -35,19 +38,16 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-DATASET = "data/out/dev"
 CONFIGS = ("fp16_full", "fp16_sink", "awq_sink")
-# Thresholds for --probe status_score, one per model. See demo/README.md for
-# where they come from and what they do not cover.
-THRESHOLDS = {"fp16": -4.5, "awq4": -3.1}
+# --probe stop: the pipeline's stop-check config for each model, and the
+# settings taken from it. Everything else stays as demo/configs has it.
+STOP_CONFIGS = {"awq4": "configs/stop_awq.json", "fp16": "configs/stop_fp16.json"}
+STOP_FIELDS = ("reply_format", "check_on", "score_threshold", "watch_threshold", "with_context")
 # The demo's four runs, the same as make_replay.TOGETHER (a test checks that).
-DEMO_RUNS = (
-    "nebius_clean_0044",
-    "own_e4_1",
-    "own_r2_1",
-    "rootse_ansible--ansible-6cc97447aac5816_4376d3",
-)
-DEMO_DATASETS = [DATASET, "data/out/dev_own"]  # where those four are
+DEMO_RUNS = ("own_e11_5", "own_e13_5", "own_r12_5", "own_c3_5")
+# Where those four are: (scenario folder, labels file). A dataset folder named
+# with --dataset holds both, as scenarios/ and labels.jsonl.
+DEMO_DATASETS = [("demo/scenarios", "demo/recorded/labels.jsonl")]
 
 
 def read_text(path: str) -> str:
@@ -55,19 +55,22 @@ def read_text(path: str) -> str:
         return f.read()
 
 
-def write_dataset(folder: str, sources: list[str], scenarios: list[str] | None) -> None:
+def write_dataset(folder: str, sources: list, scenarios: list[str] | None) -> None:
     """Put the chosen scenarios and their labels in `folder`, as the runner reads them.
 
-    `sources` are dataset folders; a scenario is taken from the
-    first that has it. With no `scenarios`, every run of every source.
+    `sources` are dataset folders, or (scenario folder, labels file) pairs; a
+    scenario is taken from the first that has it. With no `scenarios`, every
+    run of every source.
     """
     labels: dict[str, list[dict]] = {}  # scenario -> its label rows
-    home: dict[str, str] = {}  # scenario -> the source it is in
+    home: dict[str, str] = {}  # scenario -> the folder its events are in
     for source in sources:
-        for line in read_text(f"{source}/labels.jsonl").splitlines():
+        if isinstance(source, str):
+            source = (f"{source}/scenarios", f"{source}/labels.jsonl")
+        for line in read_text(source[1]).splitlines():
             if line.strip():
                 row = json.loads(line)
-                if home.setdefault(row["scenario"], source) == source:
+                if home.setdefault(row["scenario"], source[0]) == source[0]:
                     labels.setdefault(row["scenario"], []).append(row)
     scenarios = list(labels) if scenarios is None else scenarios
     os.makedirs(os.path.join(folder, "scenarios"))
@@ -77,26 +80,61 @@ def write_dataset(folder: str, sources: list[str], scenarios: list[str] | None) 
                 raise SystemExit(f"{scenario} is in none of {sources}")
             path = os.path.join(folder, "scenarios", scenario + ".jsonl")
             with open(path, "w", encoding="utf-8") as f:
-                f.write(read_text(f"{home[scenario]}/scenarios/{scenario}.jsonl"))
+                f.write(read_text(f"{home[scenario]}/{scenario}.jsonl"))
             for row in labels[scenario]:
                 out.write(json.dumps(row) + "\n")
 
 
+def demo_config(name: str, probe: str, **overrides):
+    """One of demo/configs, asked as `probe` says: the stop check, or as written."""
+    from runner.config import load_config
+
+    def load(**more):
+        return load_config(
+            os.path.join(HERE, "configs", name + ".json"),
+            defaults=os.path.join(ROOT, "configs", "default.json"),
+            **overrides,
+            **more,
+        )
+
+    config = load()
+    if probe != "stop":
+        return config
+    stop = json.loads(read_text(STOP_CONFIGS[config.precision]))
+    return load(**{field: stop[field] for field in STOP_FIELDS})
+
+
 def query_reserve(folder: str, tokenizer, config) -> int:
-    """The context a check needs: the longest check prompt in the dataset, plus the reply."""
-    from detection.prompts import build_check_prompt
+    """The context a check needs: the longest check prompt in the dataset, plus the reply.
+
+    The stop check generates nothing: it needs its question and one position.
+    """
+    from detection.prompts import build_check_prompt, build_stop_prompt, is_turn_end
     from streaming import _chat_frame
 
     closing = _chat_frame(tokenizer)[1]
+    stop = config.reply_format == "stop_score"
     longest = 0
     for name in sorted(os.listdir(os.path.join(folder, "scenarios"))):
         with open(os.path.join(folder, "scenarios", name), encoding="utf-8") as f:
             events = [json.loads(line) for line in f if line.strip()]
+        task = ""
         for event in events:
+            prompts = []
             if event["type"] == "start":
-                prompt = build_check_prompt(event["agent"], event["text"]) + closing
-                longest = max(longest, len(tokenizer.encode(prompt, add_special_tokens=False)))
-    return longest + config.max_new_tokens
+                task = event["text"]
+                if not stop:
+                    prompts = [build_check_prompt(event["agent"], task)]
+            elif stop and is_turn_end(event):
+                # Both orders of the choices; they can differ by a token or two.
+                prompts = [
+                    build_stop_prompt(event["agent"], task, event["text"], reverse)
+                    for reverse in (False, True)
+                ]
+            for prompt in prompts:
+                ids = tokenizer.encode(prompt + closing, add_special_tokens=False)
+                longest = max(longest, len(ids))
+    return longest + (1 if stop else config.max_new_tokens)
 
 
 def main() -> int:
@@ -106,8 +144,7 @@ def main() -> int:
     parser.add_argument("--dataset", nargs="+",
                         help="dataset folders; a scenario is taken from the first that has it. "
                         "Default: the demo's four runs")
-    parser.add_argument("--probe", choices=("written", "status_score"), default="written")
-    parser.add_argument("--threshold", type=float, help="status_score: one threshold for every config")
+    parser.add_argument("--probe", choices=("stop", "written"), default="stop")
     parser.add_argument(
         "--scenarios", nargs="+",
         help="scenario ids; default: every run of --dataset",
@@ -121,7 +158,6 @@ def main() -> int:
     import transformers
     from full_stream import FullStream
     from quantization import load_model
-    from runner.config import load_config
     from runner.run import run
     from streaming import Stream
 
@@ -132,26 +168,19 @@ def main() -> int:
         # dev set included, means every run of it.
         args.dataset = DEMO_DATASETS
         scenarios = scenarios or list(DEMO_RUNS)
-    scored = args.probe == "status_score"
-    if scored:
-        from scored_stream import ScoredFullStream, ScoredStream
     out = os.path.join(ROOT, args.out) if not os.path.isabs(args.out) else args.out
     os.makedirs(out, exist_ok=True)
     with tempfile.TemporaryDirectory() as dataset:
         write_dataset(dataset, args.dataset, scenarios)
         loaded: dict[str, tuple] = {}  # one model per precision, loaded once
         for name in args.configs:
-            config = load_config(
-                os.path.join(HERE, "configs", name + ".json"),
-                defaults=os.path.join(ROOT, "configs", "default.json"),
+            config = demo_config(
+                name,
+                args.probe,
                 dataset=dataset,
                 results_dir=out,
                 awq_model=os.path.join(ROOT, "Qwen2.5-1.5B-Instruct-AWQ-W4A16"),
-                **({"reply_format": "status"} if scored else {}),
             )
-            threshold = None
-            if scored:
-                threshold = THRESHOLDS[config.precision] if args.threshold is None else args.threshold
             if config.precision not in loaded:
                 loaded.clear()  # one model in memory at a time
                 started = time.time()
@@ -161,12 +190,7 @@ def main() -> int:
             if config.cache_mode == "full":
                 reserve = query_reserve(dataset, tokenizer, config)
                 print(f"{name}: {reserve} context positions kept for a check", flush=True)
-                if scored:
-                    factory = lambda: ScoredFullStream(model, tokenizer, config, threshold, reserve)  # noqa: E731
-                else:
-                    factory = lambda: FullStream(model, tokenizer, config, reserve)  # noqa: E731
-            elif scored:
-                factory = lambda: ScoredStream(model, tokenizer, config, threshold)  # noqa: E731
+                factory = lambda: FullStream(model, tokenizer, config, reserve)  # noqa: E731
             else:
                 factory = lambda: Stream(model, tokenizer, config)  # noqa: E731
             started = time.time()
@@ -183,8 +207,7 @@ def main() -> int:
                 "torch_threads": torch.get_num_threads(),
                 "wall_seconds": round(time.time() - started, 1),
                 "made": time.strftime("%Y-%m-%d %H:%M"),
-                "probe": args.probe,
-                **({"threshold": threshold} if scored else {}),
+                "probe": config.reply_format,
             }
             with open(os.path.join(out, name + ".summary.json"), "w", encoding="utf-8") as f:
                 json.dump(summary, f, indent=2)

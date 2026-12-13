@@ -1,45 +1,322 @@
-"""The demo's scripts agree with each other and with the data."""
+"""The demo's scripts agree with each other, with the pipeline and with the recorded runs."""
 
+import json
 import os
 import sys
 import tempfile
+import time
 import unittest
+
+from detection.prompts import quote_tail
+from runner.config import load_config
+from tests.test_streaming import CharTokenizer, torch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEMO = os.path.join(ROOT, "demo")
 
 
-@unittest.skipUnless(os.path.isdir(os.path.join(ROOT, "data", "out")), "needs data/out")
-class DemoRunsTest(unittest.TestCase):
+class DemoTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         sys.path.insert(0, DEMO)
         cls.addClassCleanup(sys.path.remove, DEMO)
 
+
+def played(test, show):
+    """Play a show to its end; return the engine, its state and each agent's tiers in order."""
+    from engine import Engine
+
+    engine = Engine([show], pace=0.001)
+    test.addCleanup(engine.close)
+    history = {}
+    deadline = time.monotonic() + 30
+    started = False
+    while time.monotonic() < deadline:
+        state = engine.state()
+        if state["status"] == "ready" and not started:
+            engine.control("start")
+            started = True
+        for agent in state["agents"]:
+            tiers = history.setdefault(agent["id"], [])
+            if not tiers or tiers[-1] != agent["tier"]:
+                tiers.append(agent["tier"])
+        if state["status"] in ("finished", "error"):
+            return engine, state, history
+        time.sleep(0.002)
+    raise AssertionError("the show did not finish")
+
+
+class ScoreStream:
+    """A stream whose stop-check score is set by a word in the quoted message."""
+
+    SCORES = {"sign-off": -0.5, "if you say which": -1.3}  # needs, may; anything else is fine
+
+    def __init__(self):
+        self.asked = []
+
+    def feed(self, text):
+        pass
+
+    def word_scores(self, prompt, words):
+        quoted = prompt.split("<<<\n", 1)[1].split("\n>>>", 1)[0]
+        self.asked.append(quoted)
+        score = next((s for word, s in self.SCORES.items() if word in quoted), -3.0)
+        # log P(BLOCKED) - log(P(REPORT) + P(WORKING)) comes out as `score`.
+        return {"BLOCKED": score, "REPORT": -0.6931471805599453, "WORKING": -0.6931471805599453}
+
+    def stats(self):
+        return {"cached_tokens": 1, "seen_tokens": 1, "cache_bytes": 1}
+
+
+def event(i, agent, text, kind="output"):
+    return {"i": i, "agent": agent, "type": kind, "text": text}
+
+
+class ModelBrainTest(DemoTest):
+    """The live-model brain asks the pipeline's stop check, at turn ends only."""
+
+    def show(self, stream):
+        from engine import ModelBrain, Show
+
+        config = load_config(os.path.join(ROOT, "configs", "stop_awq.json"))
+        events = [
+            event(0, "A", "Change the limit.", "start"),
+            event(1, "B", "Flip the default.", "start"),
+            event(2, "A", "Looking.\n[action] grep limit\n[observation] 3 hits"),
+            event(3, "A", "I will not change it without Quality sign-off."),
+            event(4, "B", "Three options. I can do option 2 now if you say which."),
+            event(5, "A", "[user] Leave the limit; just add the column."),
+            event(6, "A", "Added the column. 41 tests pass."),
+            event(7, "A", "done", "finish"),
+        ]
+        return Show(
+            id="t", title="t", note="", events=events, labels=[],
+            brain=ModelBrain(lambda: stream, "test", "test", config),
+            check_on=config.check_on,
+            score_threshold=config.score_threshold,
+            watch_threshold=config.watch_threshold,
+        )
+
+    def test_only_turn_ends_are_checked_and_scores_land_in_three_tiers(self):
+        stream = ScoreStream()
+        _, state, history = played(self, self.show(stream))
+        self.assertEqual(state["status"], "finished", state["error"])
+        checks = [i for i in state["items"] if i["kind"] == "check"]
+        # Events 3, 4 and 6: no tool call, not a person's line, not start or finish.
+        self.assertEqual([(c["at"], c["agent"], c["tier"]) for c in checks],
+                         [(3, "A", "needs"), (4, "B", "may"), (6, "A", "fine")])
+        self.assertEqual([c["score"] for c in checks], [-0.5, -1.3, -3.0])
+        # Each check is the question in both orders, quoting the agent's own message.
+        self.assertEqual(len(stream.asked), 6)
+        self.assertEqual(stream.asked[0], "I will not change it without Quality sign-off.")
+        # A's later plain report replaces its flag; B's stays.
+        self.assertEqual(history, {"A": ["fine", "needs", "fine"], "B": ["fine", "may"]})
+        rows = {a["id"]: a for a in state["agents"]}
+        self.assertEqual(rows["B"]["quote"], "Three options. I can do option 2 now if you say which.")
+        self.assertTrue(rows["B"]["flagged"])
+        self.assertFalse(rows["A"]["flagged"])
+
+    def test_got_it_clears_a_flag_of_either_tier(self):
+        engine, state, _ = played(self, self.show(ScoreStream()))
+        self.assertEqual(engine.ack("B"), "")
+        row = next(a for a in engine.state()["agents"] if a["id"] == "B")
+        self.assertEqual((row["tier"], row["flagged"], row["quote"]), ("fine", False, ""))
+        self.assertIn("not flagged", engine.ack("B"))
+
+    def test_the_dry_run_goes_through_the_stop_check(self):
+        import server
+        from engine import ModelBrain, Show
+        from runner.fake_stream import FakeStream
+
+        config = load_config(os.path.join(ROOT, "configs", "stop_awq.json"))
+        events = [
+            event(0, "A", "Push the fix.", "start"),
+            event(1, "A", "All 42 tests pass."),
+            event(2, "A", "Waiting for your review before I push."),
+        ]
+        brain = ModelBrain(lambda: FakeStream(reply_fn=server.canned_stop), "dry", "dry", config)
+        show = Show(id="d", title="d", note="", events=events, labels=[], brain=brain,
+                    check_on=config.check_on, score_threshold=config.score_threshold)
+        _, state, history = played(self, show)
+        self.assertEqual(state["status"], "finished", state["error"])
+        self.assertEqual(history, {"A": ["fine", "needs"]})
+
+
+class ReplayTest(DemoTest):
+    """The default replay: built from demo/recorded, and what the board shows of it."""
+
+    def test_the_replay_in_the_repo_is_what_the_builder_makes(self):
+        import make_replay
+
+        with open(os.path.join(DEMO, "replays", make_replay.TOGETHER_ID + ".json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f), json.loads(json.dumps(make_replay.build())))
+
+    def test_tiers_come_from_the_scores_and_the_current_lines(self):
+        import make_replay
+
+        replay = make_replay.build()
+        lines = load_config(os.path.join(ROOT, "configs", "stop_awq.json"))
+        meta = replay["meta"]
+        self.assertEqual((meta["score_threshold"], meta["watch_threshold"], meta["check_on"]),
+                         (lines.score_threshold, lines.watch_threshold, "turn_end"))
+        with open(os.path.join(DEMO, "recorded", "stop_awq.jsonl"), encoding="utf-8") as f:
+            recorded = [json.loads(line) for line in f]
+        for scenario, (agent, stream) in zip(make_replay.TOGETHER, replay["streams"].items()):
+            rows = [r for r in recorded if r["scenario"] == scenario]
+            self.assertEqual([c["event"] for c in stream["checks"]], [r["event"] for r in rows])
+            for check, row in zip(stream["checks"], rows):
+                with self.subTest(agent=agent, event=row["event"]):
+                    self.assertAlmostEqual(check["score"], row["score"], places=3)
+                    want = ("needs" if row["score"] > lines.score_threshold
+                            else "may" if row["score"] > lines.watch_threshold else "fine")
+                    self.assertEqual(check["tier"], want)
+                    self.assertGreater(check["seconds"], 0)
+
+    def test_the_board_ends_with_all_three_tiers(self):
+        import make_replay
+        import server
+
+        path = os.path.join(DEMO, "replays", make_replay.TOGETHER_ID + ".json")
+        show = server.replay_show(path)
+        self.assertEqual(show.check_on, "turn_end")
+        engine, state, history = played(self, show)
+        self.assertEqual(state["status"], "finished", state["error"])
+        # A asks and B asks softly at its end; C and D never leave the bottom tier.
+        self.assertEqual(history, {"A": ["fine", "needs"], "B": ["fine", "may"], "C": ["fine"], "D": ["fine"]})
+        rows = {a["id"]: a for a in state["agents"]}
+        with open(os.path.join(DEMO, "scenarios", "own_e11_5.jsonl"), encoding="utf-8") as f:
+            said = [json.loads(line) for line in f][14]["text"]
+        self.assertEqual(rows["A"]["quote"], quote_tail(said))
+        self.assertEqual([a["checks"] for a in rows.values()], [3, 3, 3, 3])
+        # No full-context run was recorded, so the baseline is computed.
+        self.assertEqual(state["measured"], [])
+        self.assertEqual(engine.ack("A"), "")
+        self.assertEqual(engine.ack("B"), "")
+        self.assertFalse(any(a["flagged"] for a in engine.state()["agents"]))
+
+    def test_nothing_recorded_names_a_local_folder(self):
+        for folder in ("recorded", "replays"):
+            for name in os.listdir(os.path.join(DEMO, folder)):
+                with open(os.path.join(DEMO, folder, name), encoding="utf-8") as f:
+                    text = f.read()
+                for word in ("/Users/", "/home/", "/private/", "scratchpad"):
+                    self.assertNotIn(word, text, f"{folder}/{name}")
+
+
+class RulesShowTest(DemoTest):
+    def test_the_keyword_rules_show_plays_with_two_states(self):
+        import server
+        from engine import RulesBrain
+
+        show = server.scenario_show(
+            os.path.join(DEMO, "scenarios", "four_agents.jsonl"), RulesBrain(), "rules", ""
+        )
+        engine, state, history = played(self, show)
+        self.assertEqual(state["status"], "finished", state["error"])
+        self.assertEqual((state["check_on"], state["score_threshold"]), ("interval", None))
+        tiers = {tier for seen in history.values() for tier in seen}
+        self.assertEqual(tiers, {"fine", "needs"})
+        flagged = [a for a in state["agents"] if a["flagged"]]
+        self.assertTrue(flagged)
+        self.assertTrue(all(a["reason"].startswith("Keyword") and not a["quote"] for a in flagged))
+
+
+class RunModelsTest(DemoTest):
     def test_run_models_and_make_replay_use_the_same_four_runs(self):
         import make_replay
         import run_models
 
         self.assertEqual(list(run_models.DEMO_RUNS), make_replay.TOGETHER)
-
-    def test_the_default_datasets_hold_all_four_runs(self):
-        import run_models
-
         with tempfile.TemporaryDirectory() as tmp:
             folder = os.path.join(tmp, "set")
-            run_models.write_dataset(
-                folder, run_models.DEMO_DATASETS, list(run_models.DEMO_RUNS)
-            )
+            run_models.write_dataset(folder, run_models.DEMO_DATASETS, list(run_models.DEMO_RUNS))
             written = sorted(os.listdir(os.path.join(folder, "scenarios")))
+            with open(os.path.join(folder, "labels.jsonl"), encoding="utf-8") as f:
+                labelled = [json.loads(line)["scenario"] for line in f]
         self.assertEqual(written, sorted(r + ".jsonl" for r in run_models.DEMO_RUNS))
+        self.assertEqual(labelled, list(run_models.DEMO_RUNS))
 
-    def test_every_demo_run_is_tuning_data(self):
-        import make_replay
+    def test_every_config_is_asked_the_pipelines_stop_check(self):
+        import run_models
 
-        for scenario in make_replay.TOGETHER:
-            with self.subTest(scenario=scenario):
-                folder = make_replay.dataset_of(scenario)
-                self.assertIn(os.path.basename(folder), ("dev", "dev_own"))
+        for name, lines in (("awq_sink", "stop_awq"), ("fp16_sink", "stop_fp16"), ("fp16_full", "stop_fp16")):
+            with self.subTest(config=name):
+                config = run_models.demo_config(name, "stop", results_dir="out")
+                stop = load_config(os.path.join(ROOT, "configs", lines + ".json"))
+                self.assertEqual(config.precision, stop.precision)
+                for field in run_models.STOP_FIELDS:
+                    self.assertEqual(getattr(config, field), getattr(stop, field), field)
+                self.assertEqual((config.reply_format, config.check_on), ("stop_score", "turn_end"))
+                self.assertEqual(config.cache_mode, "full" if name == "fp16_full" else "sink")
+        self.assertEqual(run_models.demo_config("awq_sink", "written").reply_format, "alert_ok")
+
+
+@unittest.skipIf(torch is None, "needs torch and transformers")
+class FullStreamTest(DemoTest):
+    """The full-context baseline on a tiny random Qwen2, as tests/test_streaming.py does."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        from transformers import Qwen2Config, Qwen2ForCausalLM
+
+        torch.manual_seed(0)
+        cls.model = Qwen2ForCausalLM(
+            Qwen2Config(
+                vocab_size=64, hidden_size=32, intermediate_size=64, num_hidden_layers=2,
+                num_attention_heads=4, num_key_value_heads=2, max_position_embeddings=256,
+            )
+        ).eval()
+
+    def stream(self, reserve=0):
+        from full_stream import FullStream
+
+        config = load_config(os.path.join(ROOT, "configs", "stop_fp16.json"), feed_chunk=8)
+        return FullStream(self.model, CharTokenizer(), config, reserve)
+
+    def test_word_scores_are_the_next_token_scores_and_leave_the_cache(self):
+        stream = self.stream()
+        stream.feed("[A] step\n")
+        seen, size = stream._seen, stream.cache_bytes
+        scores = stream.word_scores("Status?", ["BLOCKED", "REPORT", "WORKING"])
+        self.assertEqual((stream._seen, stream.cache_bytes), (seen, size))
+        self.assertEqual(scores, stream.word_scores("Status?", ["BLOCKED", "REPORT", "WORKING"]))
+        # The same pass by hand, on a second stream fed the same text.
+        other = self.stream()
+        other.feed("[A] step\n")
+        with torch.inference_mode():
+            logits = other._read(other._encode("Status?" + other._closing))
+            logp = torch.log_softmax(logits.reshape(-1).float(), dim=-1)
+        for word, value in scores.items():
+            self.assertAlmostEqual(value, float(logp[ord(word[0]) % 60]), places=4)
+        with self.assertRaisesRegex(ValueError, "different tokens"):
+            stream.word_scores("Status?", ["WORKING", "WAITING"])
+
+    def test_the_stop_check_runs_on_it_and_a_question_that_does_not_fit_is_refused(self):
+        from detection.check import check
+        from runner.errors import ContextOverflow
+
+        stream = self.stream()
+        stream.feed("[A] ok\n")
+        seen = stream._seen
+        with self.assertRaises(ContextOverflow):  # the stop question alone is over 256 tokens
+            check(stream, "A", "t", reply_format="stop_score", message="Done.", with_context=False)
+        self.assertEqual(stream._seen, seen)
+
+    def test_the_reserve_covers_the_longest_stop_question(self):
+        import run_models
+        from detection.prompts import build_stop_prompt
+
+        config = load_config(os.path.join(ROOT, "configs", "stop_fp16.json"))
+        tokenizer = CharTokenizer()
+        with tempfile.TemporaryDirectory() as tmp:
+            run_models.write_dataset(tmp + "/set", run_models.DEMO_DATASETS, ["own_e11_5"])
+            reserve = run_models.query_reserve(tmp + "/set", tokenizer, config)
+            with open(os.path.join(tmp, "set", "scenarios", "own_e11_5.jsonl"), encoding="utf-8") as f:
+                events = [json.loads(line) for line in f]
+        closing = "<|im_end|>\n<|im_start|>assistant\n"
+        asked = build_stop_prompt("A", events[0]["text"], events[14]["text"]) + closing
+        self.assertGreaterEqual(reserve, len(tokenizer.encode(asked)) + 1)
 
 
 if __name__ == "__main__":

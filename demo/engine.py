@@ -5,6 +5,12 @@ It feeds a scenario at a readable pace, checks agents on the runner's schedule
 person can type a line as any agent, which is fed like any other event and
 checked at once, and can clear a flag ("Got it").
 
+The board has three tiers (detection.verdict): needs attention, may need
+attention, and fine. A check that carries a tier is about the message the agent
+has just stopped on, so it replaces the agent's tier, up or down. A check
+without one (the keyword rules) can only raise a flag, which stays until it is
+cleared.
+
 Three brains decide whether an agent needs a person:
   RulesBrain   detection.rules.rule_check: keywords, no model.
   ModelBrain   detection.check.check through a Stream: the real pipeline.
@@ -23,9 +29,9 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from detection.check import check
-from detection.prompts import format_event
+from detection.prompts import format_event, quote_tail
 from detection.rules import RECENT_EVENTS, rule_check
-from detection.verdict import ALERT, UNPARSED, Verdict
+from detection.verdict import ALERT, FINE, NEEDS, UNPARSED, Verdict
 from runner.run import due_agents
 
 MAX_INJECT_CHARS = 2000
@@ -81,16 +87,15 @@ class ModelBrain:
         stream_factory: Any,
         label: str,
         detail: str,
-        max_new_tokens: int = 48,
-        reply_format: str = "alert_ok",
+        config: Any,
         loader: Any = None,
     ) -> None:
+        """`config` is a runner Config: it says how to ask, as it does for the runner."""
         self._factory = stream_factory
         self._loader = loader
         self.label = label
         self.detail = detail
-        self.max_new_tokens = max_new_tokens
-        self.reply_format = reply_format
+        self.config = config
         self.stream: Any = None
 
     def load(self) -> None:
@@ -105,8 +110,21 @@ class ModelBrain:
         self.stream.feed(text)
 
     def check(self, seen: list[dict[str, Any]], agent: str, task: str, event: dict[str, Any]) -> Verdict:
+        # The same call as runner.run.run_scenario makes.
+        config = self.config
         return check(
-            self.stream, agent, task, self.max_new_tokens, False, self.reply_format
+            self.stream,
+            agent,
+            task,
+            config.max_new_tokens,
+            config.retry_unparsed,
+            config.reply_format,
+            config.with_context,
+            config.score_threshold,
+            # At a turn end only the agent that stopped is checked, so this
+            # event is its latest message.
+            event["text"] if agent == event["agent"] else "",
+            config.watch_threshold,
         )
 
     def stats(self) -> dict[str, Any]:
@@ -116,7 +134,8 @@ class ModelBrain:
 class ReplayBrain:
     """Replays recorded model runs. It cannot judge new text.
 
-    A recording holds one or more streams. Each has the model's verdict and time
+    A recording holds one or more streams. Each has the model's verdict (with
+    its score and tier, in a score format) and time
     for every check, and the Stream's stats (tokens read, tokens cached, cache
     bytes) at those events. A stream named after an agent is that agent's own
     and is indexed by the agent's own events; a stream named "*" is shared by
@@ -129,8 +148,9 @@ class ReplayBrain:
     def __init__(self, recording: dict[str, Any]) -> None:
         meta = recording["meta"]
         self.label = f"Replay: {meta.get('label', 'a recorded run')}"
+        where = f" on {meta['device']}" if meta.get("device") else ""
         self.detail = (
-            f"Recorded {meta.get('made', 'earlier')} on {meta.get('device', 'an unknown device')}. "
+            f"Recorded {meta.get('made') or 'earlier'}{where}. "
             "Verdicts, cache sizes and probe times are the model's own, played back."
         )
         self._streams = recording["streams"]
@@ -215,20 +235,28 @@ class ReplayBrain:
         self.recorded_seconds = row.get("seconds")
         name, index = self._where(event, agent)
         self.other = {}
-        if row.get("score") is not None:
-            # A scored probe: the number the verdict came from, and its threshold.
-            self.other["score"] = row["score"]
-            self.other["threshold"] = row.get("threshold")
         for key, checks in self._others.items():
             if name not in checks:
                 continue
             same = checks[name].get((index, agent))
             if same is not None:
-                self.other[key] = {"outcome": same["outcome"], "seconds": same["seconds"]}
+                self.other[key] = {
+                    "outcome": same["outcome"],
+                    "seconds": same["seconds"],
+                    "tier": same.get("tier", ""),
+                    "score": same.get("score"),
+                }
             elif key == "base" and self._base_full(name, index):
                 self.other[key] = {"full": True}
         time.sleep(min(0.6 * self.pace, row.get("seconds") or 0.0))
-        return Verdict(row["outcome"], row["reason"], row.get("raw_reply", ""), row.get("status", ""))
+        return Verdict(
+            row["outcome"],
+            row.get("reason", ""),
+            row.get("raw_reply", ""),
+            row.get("status", ""),
+            row.get("tier", ""),
+            row.get("score"),
+        )
 
     def stats(self) -> dict[str, Any]:
         """Totals over the streams, and each stream's own numbers."""
@@ -262,6 +290,9 @@ class Show:
     labels: list[dict[str, Any]]
     brain: Any
     check_every: int = 5
+    check_on: str = "interval"  # or "turn_end": only the agent that has just stopped
+    score_threshold: float | None = None  # score formats: needs attention above this
+    watch_threshold: float | None = None  # score formats: may need attention above this
     window: int | None = None
     n_sinks: int | None = None
     context_limit: int | None = None  # where a model that keeps everything must stop
@@ -380,7 +411,9 @@ class Engine:
             if row is None or not row["flagged"]:
                 return f"Agent {agent} is not flagged."
             row["flagged"] = False
+            row["tier"] = FINE
             row["reason"] = ""
+            row["quote"] = ""
             row["flag_status"] = ""
             row["acked_at"] = self._n
             self._add_item({"kind": "ack", "agent": agent, "at": self._n - 1})
@@ -410,6 +443,7 @@ class Engine:
                         "case": label["case"],
                         "needs_attention": label["needs_attention"],
                         "now": bool(label["needs_attention"] and started),
+                        "note": label.get("note", ""),  # where the label came from
                     }
                 agents.append({"id": agent, **row, "truth": truth})
             return {
@@ -428,6 +462,9 @@ class Engine:
                 "note": self.show.note,
                 "pace": self._pace,
                 "check_every": self.check_every,
+                "check_on": self.show.check_on,
+                "score_threshold": self.show.score_threshold,
+                "watch_threshold": self.show.watch_threshold,
                 "window": self.show.window,
                 "n_sinks": self.show.n_sinks,
                 "context_limit": self.show.context_limit,
@@ -536,8 +573,11 @@ class Engine:
                     "last": "",
                     "finished": False,
                     "checking": False,
-                    "flagged": False,
-                    "reason": "",
+                    "flagged": False,  # tier is needs or may
+                    "tier": FINE,
+                    "reason": "",  # a sentence from the detector, when it gives one
+                    "quote": "",  # the end of the message a tiered check judged
+                    "score": None,  # the latest check's score, in a score format
                     "flag_status": "",
                     "flagged_at": None,
                     "acked_at": 0,
@@ -594,7 +634,7 @@ class Engine:
             elif hasattr(self.brain, "due"):
                 due = self.brain.due(event, self._active, self.check_every)
             else:
-                due = due_agents(event, self._active, self.check_every)
+                due = due_agents(event, self._active, self.check_every, self.show.check_on)
 
         for checked in due:
             with self._cv:
@@ -613,13 +653,25 @@ class Engine:
                 row["checking"] = False
                 row["checks"] += 1
                 row["probe_seconds"].append(round(shown_seconds, 2))
+                # The end of the agent's message, as the stop question quotes it.
+                quote = quote_tail(event["text"]) if verdict.tier and checked == agent else ""
+                if verdict.score is not None:
+                    row["score"] = round(verdict.score, 3)
                 if verdict.outcome == ALERT:
                     row["alerts"] += 1
                     if not row["flagged"]:
                         row["flagged_at"] = event["i"]
                     row["flagged"] = True
+                    row["tier"] = verdict.tier or NEEDS
                     row["reason"] = verdict.reason
+                    row["quote"] = quote
                     row["flag_status"] = verdict.status
+                elif verdict.tier == FINE and row["flagged"]:
+                    # The agent has stopped again on a message that needs no
+                    # one: the newer message is what the board should show.
+                    row["flagged"] = False
+                    row["tier"] = FINE
+                    row["reason"] = row["quote"] = row["flag_status"] = ""
                 self._stats = stats
                 self._add_item(
                     {
@@ -629,6 +681,9 @@ class Engine:
                         "outcome": verdict.outcome,
                         "reason": verdict.reason,
                         "status": verdict.status,
+                        "tier": verdict.tier,
+                        "score": None if verdict.score is None else round(verdict.score, 3),
+                        "quote": quote,
                         "seconds": round(shown_seconds, 2),
                         # The same check by the other configs, in a replay that has them.
                         **getattr(self.brain, "other", {}),
@@ -642,6 +697,8 @@ class Engine:
                         "reason": verdict.reason,
                         "raw_reply": verdict.raw_reply,
                         "status": verdict.status,
+                        "tier": verdict.tier,
+                        "score": verdict.score,
                         "seconds": round(seconds, 3),
                     }
                 )
@@ -674,6 +731,9 @@ class Engine:
                 "note": self.show.note,
                 "made": time.strftime("%Y-%m-%d %H:%M"),
                 "check_every": self.check_every,
+                "check_on": self.show.check_on,
+                "score_threshold": self.show.score_threshold,
+                "watch_threshold": self.show.watch_threshold,
                 "window": self.show.window,
                 "n_sinks": self.show.n_sinks,
                 "context_limit": self.show.context_limit,

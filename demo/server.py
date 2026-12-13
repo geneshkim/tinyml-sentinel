@@ -70,6 +70,9 @@ def replay_show(path: str) -> Any:
         labels=recording.get("labels", []),
         brain=ReplayBrain(recording),
         check_every=meta.get("check_every", 5),
+        check_on=meta.get("check_on", "interval"),
+        score_threshold=meta.get("score_threshold"),
+        watch_threshold=meta.get("watch_threshold"),
         window=meta.get("window"),
         n_sinks=meta.get("n_sinks"),
         context_limit=meta.get("context_limit"),
@@ -81,40 +84,47 @@ def replay_show(path: str) -> Any:
     )
 
 
+# The pipeline's stop check, one config per model (detection/README.md has the fields).
+STOP_CONFIGS = {"awq4": "stop_awq.json", "fp16": "stop_fp16.json"}
+
+
+def canned_stop(context: str, prompt: str) -> str:
+    """Answer the stop question from keywords in the quoted lines. Stands in for the model."""
+    from detection.rules import KEYWORDS
+
+    quoted = prompt.split("<<<", 1)[-1].split(">>>", 1)[0].lower()
+    return "BLOCKED" if any(k in quoted for k in KEYWORDS) else "REPORT"
+
+
 def model_show(args: argparse.Namespace) -> Any:
-    """A Show that runs the real pipeline live on args.scenario."""
+    """A Show that runs the real pipeline live on args.scenario: the stop check."""
     from engine import ModelBrain
     from runner.config import load_config
 
     awq = args.awq_model or os.path.join(ROOT, "Qwen2.5-1.5B-Instruct-AWQ-W4A16")
     config = load_config(
-        os.path.join(ROOT, "configs", "default.json"),
-        precision=args.precision,
+        os.path.join(ROOT, "configs", STOP_CONFIGS[args.precision]),
         window=args.window,
         feed_chunk=args.feed_chunk,
-        check_every=args.check_every,
         awq_model=awq,
-        reply_format=args.reply_format,
     )
-    sizes = {"window": config.window, "n_sinks": config.n_sinks, "check_every": config.check_every}
+    sizes = {
+        "window": config.window,
+        "n_sinks": config.n_sinks,
+        "check_every": config.check_every,
+        "check_on": config.check_on,
+        "score_threshold": config.score_threshold,
+        "watch_threshold": config.watch_threshold,
+    }
 
     if args.brain == "dry":
-        from detection.rules import KEYWORDS
         from runner.fake_stream import FakeStream
 
-        def canned(context: str, prompt: str) -> str:
-            """Answer from keywords in the agent's last lines. Stands in for the model."""
-            agent = prompt.split("Does agent ", 1)[1].split(" ", 1)[0]
-            own = [l for l in context.splitlines() if l.startswith(f"[{agent}]")][-8:]
-            hit = next((k for l in own for k in KEYWORDS if k in l.lower()), None)
-            return f"ALERT\nCanned reply: '{hit}' seen." if hit else "OK\nCanned reply."
-
         brain = ModelBrain(
-            lambda: FakeStream(reply_fn=canned),
+            lambda: FakeStream(reply_fn=canned_stop),
             "Dry run (no model)",
             "Canned replies through the model code path. For testing the demo only.",
-            config.max_new_tokens,
-            "alert_ok",
+            config,
         )
         return scenario_show(args.scenario, brain, "Dry run", "Testing only.", **sizes)
 
@@ -135,14 +145,7 @@ def model_show(args: argparse.Namespace) -> Any:
         show.context_limit = getattr(model.config, "max_position_embeddings", None)
         return lambda: Stream(model, tokenizer, config)
 
-    brain = ModelBrain(
-        None,
-        f"Live model: {name}",
-        "Loading the model...",
-        config.max_new_tokens,
-        config.reply_format,
-        loader=loader,
-    )
+    brain = ModelBrain(None, f"Live model: {name}", "Loading the model...", config, loader=loader)
     show = scenario_show(
         args.scenario,
         brain,
@@ -282,19 +285,18 @@ def main() -> int:
     parser.add_argument("--replay", help="one more recording to offer, besides demo/replays/")
     parser.add_argument(
         "--scenario",
-        default=os.path.join(HERE, "scenarios", "four_agents.jsonl"),
-        help="the scenario the live model runs",
+        default=os.path.join(HERE, "scenarios", "own_e11_5.jsonl"),
+        help="the scenario the live model runs; default: the replay's agent A, alone",
     )
     parser.add_argument("--port", type=int, default=8770)
     parser.add_argument("--pace", type=float, default=1.5, help="seconds between events")
-    parser.add_argument("--check-every", type=int, default=5)
+    parser.add_argument("--check-every", type=int, default=5, help="for the keyword rules")
     # Model settings, used with --brain model.
     parser.add_argument("--precision", choices=("awq4", "fp16"), default="awq4")
     parser.add_argument("--awq-model", help="AWQ checkpoint folder or Hub id")
     parser.add_argument("--device", help="cpu, mps or cuda; default cuda if present, else cpu")
     parser.add_argument("--window", type=int, default=2048, help="recent tokens kept")
     parser.add_argument("--feed-chunk", type=int, default=512)
-    parser.add_argument("--reply-format", choices=("alert_ok", "status"), default="alert_ok")
     args = parser.parse_args()
 
     engine = build_engine(args)

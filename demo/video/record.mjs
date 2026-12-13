@@ -1,6 +1,6 @@
 // Record the demo page as a video: drive it in headless Chrome and save frames.
 //
-//   python3 demo/server.py --port 8790 --pace 0.11     (in another terminal)
+//   python3 demo/server.py --port 8790 --pace 0.3     (in another terminal)
 //   node demo/video/record.mjs http://127.0.0.1:8790 /tmp/frames
 //   swiftc -O -swift-version 5 demo/video/encode.swift -o /tmp/encode
 //   /tmp/encode /tmp/frames/manifest.json demo/video/sentinel_demo.mp4
@@ -168,7 +168,7 @@ const capture = (async () => {
   }
 })();
 
-const LABELS_CAPTION = "Labels on: B and C are right. A is a false alarm and D was flagged from its first probe: long runs are next.";
+const LABELS_CAPTION = "Labels on: drafts, not yet checked by a person. These runs also helped set the two lines, so this is an illustration.";
 const status = (word) => `document.getElementById("state").textContent === "${word}"`;
 const read = (tokens) => `points.length > 0 && points[points.length - 1].seen >= ${tokens}`;
 
@@ -191,32 +191,31 @@ async function hoverAt(selector, fx, fy) {
 
 // ---- the take ---------------------------------------------------------------
 // The server opens on its first show: four recorded runs on one board. Start the
-// server with --pace 0.11 so the whole take comes in at about 42 seconds.
+// server with --pace 0.3 so the whole take comes in at about 45 seconds.
 const total = await evaluate("state.total_tokens");
 const count = (n) => n.toLocaleString("en-US");
 const flagged = (agent) => `!!document.querySelector('.gotit[data-agent="${agent}"]')`;
-await caption("Four real agent runs, read by the 4-bit model on a laptop CPU, played back together.");
+await caption("Four real agent runs, read by the 4-bit model, played back together.");
 await sleep(2000);
 await click("#go");
-await caption("Left: the product. Which agents need you, and why.");
+await caption("Left: the product. Which agents need you, which may, and what each last said.");
 await until(read(total * 0.15), 300000);
-await caption("Right: measurements. Orange is the original model keeping every token. Blue is Sentinel.");
-await until(`${flagged("B")} || ${read(total * 0.55)}`, 300000);
-if (await evaluate(flagged("B"))) {
-  await caption("Agent B stopped to ask before dropping a table: flagged. C fixed its own problem: left alone.");
-  await moveTo('.gotit[data-agent="B"]');
-}
-await until(`points.some((p) => p.full.length) || ${status("scenario finished")}`, 300000);
-if (await evaluate("points.some((p) => p.full.length)")) {
-  await caption("Agent D fills the original model's 32,768-token context. It stops; Sentinel keeps reading.");
+await caption("Right: measurements. Orange is what keeping every token would hold. Blue is Sentinel.");
+await until(`${flagged("A")} || ${read(total * 0.55)}`, 300000);
+if (await evaluate(flagged("A"))) {
+  await caption("Agent A stopped and will not go on without a sign-off: needs attention. Each agent is checked when it stops.");
+  await moveTo('.gotit[data-agent="A"]');
 }
 await until(status("scenario finished"), 300000);
-await sleep(600);
+if (await evaluate(flagged("B"))) {
+  await caption("Agent B ends on a softer ask: may need attention. C and D reported and were left alone.");
+}
+await sleep(1800);
 await caption(LABELS_CAPTION);
 await click("#key");
 await sleep(3000);
 const end = await evaluate("points[points.length - 1]");
-await caption(`${count(end.seen)} tokens read. Sentinel holds ${count(end.cached)}. The original held ${count(end.kept)} and had to stop.`);
+await caption(`${count(end.seen)} tokens read. Sentinel holds ${count(end.cached)}. Keeping everything would hold ${count(end.kept)}.`);
 await sleep(2400);
 await caption("");
 await sleep(400);

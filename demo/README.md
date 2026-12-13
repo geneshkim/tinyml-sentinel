@@ -2,7 +2,7 @@
 
 A page that plays agent streams and shows the product next to its cost:
 
-- **Board** (left): what a person would watch. Which agents need you, the model's reason, "Got it" to clear a flag.
+- **Board** (left): what a person would watch. Which agents need you, which may, what each of those last said, "Got it" to clear a flag.
 - **Performance** (right): what watching costs. Tokens read, the cache with and without streaming, the time of every probe.
 
 ```
@@ -19,32 +19,39 @@ scenarios/*.jsonl ─┼─> engine.py (one Show at a time, one Brain judging it
 live model ─────┘
 ```
 
-**A Show is a stream of events; a Brain answers the checks.** The engine feeds events at a set pace and asks the brain about each agent every few events. The three brains are a replay of a recorded run, the keyword rules, and the real pipeline (`quantization.load_model`, `streaming.Stream`, `detection.check`). The page only renders the engine's state, so every brain gets the same board.
+**A Show is a stream of events; a Brain answers the checks.** The engine feeds events at a set pace and asks the brain on the runner's schedule (`runner.run.due_agents`): the model about an agent when it stops, the keyword rules about every agent every 5 events. The three brains are a replay of a recorded run, the keyword rules, and the real pipeline (`quantization.load_model`, `streaming.Stream`, `detection.check`). The page only renders the engine's state, so every brain gets the same board.
 
-**Replays are the default, because the model is slow on a laptop.** A recorded run holds the model's own verdicts, reasons, cache sizes and probe times; playing it back changes only the pace. `make_replay.py` builds replays from runner result files, and a finished `--brain model` run is saved to `recordings/` and joins the menu.
+**Replays are the default, because the model is slow on a laptop.** A recorded run holds the model's own scores, cache sizes and probe times; playing it back changes only the pace. `make_replay.py` builds the replay from runner result files kept in `recorded/`, and a finished `--brain model` run is saved to `recordings/` and joins the menu.
 
 **The server is local and read-mostly.** It listens on 127.0.0.1, serves no file paths, and takes three small JSON posts (control, a typed line, clearing a flag).
 
-## What is real and what is arranged
-
-Every verdict, reason, cache size and probe time on screen is the model's own. Four things are arranged, and `make_replay.py` states each:
-
-1. **Four runs on one board.** They were recorded separately, each with its own stream of up to 2,052 tokens. Their events are interleaved so the four finish together.
-2. **Letters.** Each run was recorded as agent A; the board shows them as A to D.
-3. **Short runs first.** B and C (about 1,300 tokens each) play in the first 45% of the replay, so their result is on the board while the long runs go on.
-4. **Token counts between checks.** The count was saved only at checks, and is spread over the events in between by their length.
-
-The four runs are tuning data: A is a solved dev run, D the longest dev run (it outgrows the model's context), and B and C are own runs from `dev_own`, one where the agent asks a person and one where it fixes its own problem.
-
 ## The probe on the board
 
-`scored_stream.py` asks the pipeline's status question (WORKING, ASKING, STUCK, DONE) but does not read the word. It reads a score: how much the model favours ASKING or STUCK over WORKING or DONE for its next token. Above a threshold is a flag, and only then is the model asked for a sentence of context.
+The board shows the pipeline's newest probe, the stop check (`configs/stop_awq.json`, and `detection/README.md` for why it is shaped this way). Nothing of it is copied here: the live brain calls `detection.check`, and a replay plays that call's recorded results.
 
-The thresholds (-3.1 for the 4-bit model, -4.5 for the 16-bit one) were picked on the 15 own runs, B and C included, so B and C are not a test of them. They were not tuned on long runs, where scores sit higher: the model flags the clean run A at every probe. That false alarm is shown as it is.
+- **When.** An agent is checked only when it ends a turn: a message with no tool call. Only that agent is checked.
+- **What.** The question quotes the end of that message and offers BLOCKED, REPORT or WORKING. The score is how much the model favours BLOCKED, averaged over both orders of the choices. No sentence is generated.
+- **Three tiers.** Above -1.0 the agent needs attention; between -1.7 and -1.0 it may need attention; below, the board stays quiet.
+
+There is no reason sentence in this format, so a flagged row shows what the agent said: the same lines the question quoted, with the score in small print. A newer check of the same agent replaces its tier, up or down, because it judges a newer message. "Got it" clears a flag. It stands in for a person's reply, which the pipeline does not yet read as clearing one.
+
+The keyword rules are the baseline. They have two states, flagged or not, and a rule flag stays until it is cleared.
+
+## What is real and what is arranged
+
+Every score, cache size and probe time on screen is the model's own. Five things are arranged, and `make_replay.py` states each:
+
+1. **Tiers by today's lines.** The four runs were recorded with an older lower line (-2.1). A result row keeps its score, and the tier is worked out again from it with the lines now in `configs/stop_awq.json`.
+2. **Four runs on one board.** They were recorded separately, each with its own stream of up to 2,052 tokens. Their events are interleaved so the four finish together.
+3. **Letters.** Each run was recorded as agent A; the board shows them as A to D.
+4. **The short run first.** A (16 events) plays in the first 45% of the replay, so its flag is on the board while the long runs go on.
+5. **Token counts between checks.** The count was saved only at checks, and is spread over the events in between by their length.
+
+**This board is an illustration, not a test.** The four runs are tuning data, from a batch of own runs on trap tasks: A stops and asks a person (it ends in the top tier), B is a long run that asks at its end (middle tier), C fixes its own problem and D has no problem (both stay quiet). The two lines were chosen using these runs among others, so the board cannot show that they are right. The labels behind "Show labels" were drafted by Claude and have not been checked by a person.
 
 ## The performance panel
 
-`run_models.py` runs the model for real on the four runs, one config after another:
+`run_models.py` runs the model for real on the four runs, one config after another, each asked the same stop check:
 
 | Config | Model | Cache |
 | --- | --- | --- |
@@ -52,19 +59,23 @@ The thresholds (-3.1 for the 4-bit model, -4.5 for the 16-bit one) were picked o
 | `fp16_sink` | base | 4 sinks + the 2,048 newest tokens (`streaming.Stream`) |
 | `awq_sink` | 4-bit AWQ | the same sink stream. This is Sentinel |
 
-The first two differ only in streaming, the last two only in quantization. The panel compares the first and the last; a recording without `fp16_full` falls back to a computed baseline, and the panel's header says which is on screen.
+The first two differ only in streaming, the last two only in quantization. The panel compares the first and the last; a recording without `fp16_full` falls back to a computed baseline, and the panel's header says which is on screen. The replay in the repo is such a recording: only `awq_sink` was run on these four, so its "keeps everything" side is the same token counts with nothing dropped.
 
-**Limits.** The recordings were made on a CPU, where both models run in 32-bit floats and the 4-bit weights are unpacked. So "16-bit" and "4-bit" differ in the weights' values, not in memory or speed, and cache sizes are twice a GPU's 16-bit cache (the ratio between the two caches holds). Four runs on one laptop show a trend, not a benchmark.
+**Probe time has one point for each stop.** The four runs stop three times each, so the chart has 12 bars, placed by tokens read and coloured by tier when they raised a flag. A probe is the question read twice, once for each order.
+
+**Limits.** The recording keeps its cache in 32-bit floats, as the model runs on a CPU, where the 4-bit weights are also unpacked. So "16-bit" and "4-bit" differ in the weights' values, not in memory or speed, and cache sizes are twice a GPU's 16-bit cache (the ratio between the two caches holds). None of the four runs comes near the model's 32,768-token context, so this board does not show a full context stopping. Four runs on one laptop show a trend, not a benchmark.
 
 ## Files
 
 | | |
 | --- | --- |
 | `server.py`, `engine.py`, `index.html` | the demo |
-| `make_replay.py` | results + `data/out/dev`, `dev_own` → `replays/*.json` |
+| `make_replay.py` | `recorded/` + `scenarios/own_*.jsonl` → `replays/four_agents_stop_check.json` |
+| `recorded/` | the four runs' result rows, stats, labels and where each came from: the replay's build inputs |
+| `scenarios/own_*.jsonl` | the four runs' events |
 | `make_scenario.py` | `data/samples` → `scenarios/four_agents.jsonl` (the keyword-rules show) |
-| `run_models.py`, `full_stream.py`, `scored_stream.py`, `configs/` | model runs → `results/<name>/` |
+| `run_models.py`, `full_stream.py`, `configs/` | model runs → `results/<name>/`, then `make_replay.py --results` |
 | `measure_reading.py` | reading speed, one token per pass against one event per pass |
 | `video/` | record the page in headless Chrome and encode it |
 
-Model runs and `--brain model` need `pip install torch transformers==5.21.0 llmcompressor==0.15.0` and the AWQ checkpoint in the repo root. Options: `--pace`, `--port`, and for the live model `--precision`, `--device`, `--window`, `--scenario`.
+Model runs and `--brain model` need `pip install torch transformers==5.21.0 llmcompressor==0.15.0` and the AWQ checkpoint in the repo root. Options: `--pace`, `--port`, and for the live model `--precision`, `--device`, `--window`, `--scenario`. `--brain dry` runs the live model's code path with canned scores, for testing.
