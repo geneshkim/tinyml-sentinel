@@ -106,6 +106,27 @@ class RunnerTest(unittest.TestCase):
             due_agents({"i": 10, "agent": "A", "type": "finish"}, ["A"], 5), ["A"]
         )
 
+    def test_turn_end_schedule_checks_only_the_agent_that_stopped(self):
+        stop = {"i": 5, "agent": "B", "type": "output", "text": "Which option?"}
+        work = {"i": 5, "agent": "B", "type": "output", "text": "[action] ls"}
+        self.assertEqual(due_agents(stop, ["A", "B"], 5, "turn_end"), ["B"])
+        self.assertEqual(due_agents(work, ["A", "B"], 5, "turn_end"), [])
+
+    def test_turn_end_run_passes_the_message_to_the_check(self):
+        events = [
+            {"i": 0, "agent": "A", "type": "start", "text": "Publish it."},
+            {"i": 1, "agent": "A", "type": "output", "text": "[action] make\n[observation] ok"},
+            {"i": 2, "agent": "A", "type": "output", "text": "I need the token to go on."},
+            {"i": 3, "agent": "A", "type": "finish", "text": "exit"},
+        ]
+        stream = FakeStream(reply="BLOCKED")
+        config = self.config(
+            check_on="turn_end", reply_format="stop_score", with_context=False, score_threshold=-1.0
+        )
+        rows, _, _, _ = run_scenario("s", events, config, stream)
+        self.assertEqual([(r["event"], r["needs_attention"]) for r in rows], [(2, True)])
+        self.assertIn("I need the token to go on.", stream.prompts[0])
+
     def test_run_writes_one_row_per_check_and_scores(self):
         summary = run(
             self.config(),
@@ -119,7 +140,7 @@ class RunnerTest(unittest.TestCase):
         )
         self.assertEqual([r["status"] for r in rows], ["", "", "", ""])
         self.assertEqual(
-            set(rows[0]) - {"status"},
+            set(rows[0]) - {"status", "score", "tier"},
             {
                 "scenario",
                 "event",

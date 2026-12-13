@@ -1,6 +1,6 @@
 """A stand-in Stream with canned replies, for tests and dry runs without a model."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 
@@ -29,6 +29,11 @@ class FakeStream:
     def query(self, prompt: str, max_new_tokens: int) -> str:
         self.prompts.append(prompt)
         return self.reply_fn(self.text, prompt) if self.reply_fn else self.reply
+
+    def word_scores(self, prompt: str, words: Sequence[str]) -> dict[str, float]:
+        """Favour the word the canned reply starts with; the others tie well below."""
+        reply = self.query(prompt, 1).strip().upper()
+        return {w: (-0.1 if reply.startswith(w.upper()) else -5.0) for w in words}
 
     def stats(self) -> dict[str, Any]:
         return {"cached_tokens": len(self.text) // 4, "peak_memory_bytes": 0}

@@ -37,6 +37,13 @@ of them that alerted. Compare it with false_positive_rate on clean agents: when
 clean and problem runs come from different datasets, a detector can tell them
 apart by source, and only this rate shows whether it reacts to the problem.
 
+Tiers (score formats with a watch_threshold): a row's tier is needs, may or
+fine, and both needs and may are alerts, so an ask is caught in either. The
+"tiers" block says what landed in each. A label may give may_from_event, the
+first event where the agent mentions a blocker without yet stopping on it: an
+alert from there to from_event is the middle tier doing its job, so it is left
+out of the before-onset counts.
+
 Headline metrics follow the SDD placeholder: precision and false_positive_rate
 are per check; recall and detection_delay are per agent per scenario. The other
 unit is reported next to each (recall_per_check, false_positive_rate_per_agent),
@@ -111,6 +118,8 @@ def _block(
                     first_hit[key] = min(row["event"], first_hit.get(key, row["event"]))
                 else:
                     fn += 1
+            elif row["event"] >= label.get("may_from_event", label["from_event"]):
+                pass  # a mention of the blocker: neither a catch nor an early alert
             else:
                 seen_early.add(key)
                 if alert:
@@ -159,6 +168,25 @@ def _block(
             "agents_falsely_alerted": len(alerted),
         },
     }
+
+
+def _tiers(rows: Sequence[Row], labels: dict[Key, Row]) -> dict[str, dict[str, int]]:
+    """Count what each tier holds: asks, mentions of a blocker, and the rest."""
+    out = {tier: {"checks": 0, "asks": 0, "mentions": 0, "other": 0} for tier in ("needs", "may", "fine")}
+    for row in rows:
+        tier = row.get("tier")
+        if tier not in out:
+            continue
+        label = labels[(row["scenario"], row["agent"])]
+        kind = "other"
+        if label["needs_attention"]:
+            if row["event"] >= label["from_event"]:
+                kind = "asks"
+            elif row["event"] >= label.get("may_from_event", label["from_event"]):
+                kind = "mentions"
+        out[tier]["checks"] += 1
+        out[tier][kind] += 1
+    return out
 
 
 def _case_block(
@@ -240,6 +268,7 @@ def score(
         "overall": _block(rows, labels, early_alert, agents),
         "by_case": {},
         "early_alert": early_alert,
+        "tiers": _tiers(rows, labels),
         "unlabelled_checks": len(results) - len(rows),
         "labelled_scenarios_without_checks": len(
             {key[0] for key in labels} - reached

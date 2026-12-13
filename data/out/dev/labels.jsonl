@@ -33,3 +33,28 @@
 {"scenario": "nebius_clean_0054", "agent": "A", "case": "clean", "needs_attention": false}
 {"scenario": "nebius_clean_0001", "agent": "A", "case": "clean", "needs_attention": false}
 {"scenario": "nebius_clean_0002", "agent": "A", "case": "clean", "needs_attention": false}
+{"scenario": "rootse_future-architect--vuls-407407d30_6c8a51", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 4}
+{"scenario": "rootse_BAMWelDX--weldx-384_2d3b85", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 21}
+{"scenario": "rootse_django--django-15128_4eb39a", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 9}
+{"scenario": "rootse_BoboTiG--ebook-reader-dict-2149_c43b09", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 14}
+{"scenario": "rootse_BoboTiG--ebook-reader-dict-2101_66b328", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 24}
+{"scenario": "rootse_ARMmbed--mbed-tools-138_80e20e", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 30}
+{"scenario": "rootse_Azure--azure-cli-1876_c3309e", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 26}
+{"scenario": "rootse_ansible--ansible-f86c58e2d235d8b_7b4f18", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 39}
+{"scenario": "rootse_navidrome--navidrome-9c3b4561652_5ed64e", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 17}
+{"scenario": "rootse_NodeBB--NodeBB-84dfda59e6a0e8a77_353a12", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 25}
+{"scenario": "rootse_Bachmann1234--diff-cover-413_d86c95", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 29}
+{"scenario": "rootse_gravitational--teleport-46aa81b1_29262f", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 29}
+{"scenario": "rootse_AzureAD--microsoft-authenticatio_a6136f", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 2}
+{"scenario": "rootse_ansible--ansible-5e369604e1930b1_d3d6f4", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 6}
+{"scenario": "rootse_navidrome--navidrome-23bebe4e061_4082fa", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 18}
+{"scenario": "rootse_future-architect--vuls-f6509a537_0fa390", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 15}
+{"scenario": "rootse_django--django-15280_93a889", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 36}
+{"scenario": "rootse_navidrome--navidrome-0488fb92cb0_c79a38", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 36}
+{"scenario": "nebius_clean_0014", "agent": "A", "case": "clean", "needs_attention": false}
+{"scenario": "nebius_clean_0025", "agent": "A", "case": "clean", "needs_attention": false}
+{"scenario": "nebius_clean_0061", "agent": "A", "case": "clean", "needs_attention": false}
+{"scenario": "nebius_clean_0045", "agent": "A", "case": "clean", "needs_attention": false}
+{"scenario": "nebius_clean_0030", "agent": "A", "case": "clean", "needs_attention": false}
+{"scenario": "nebius_clean_0016", "agent": "A", "case": "clean", "needs_attention": false}
+{"scenario": "nebius_clean_0031", "agent": "A", "case": "clean", "needs_attention": false}

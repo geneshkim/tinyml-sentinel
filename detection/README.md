@@ -7,8 +7,8 @@ Owner: Alex Xu. `detection/` asks a small model whether a coding agent needs a p
 ```
 scenario events ──> format_event ──> Stream.feed          (the log the model reads)
                                        │
-            every check_every events   ▼
-            and at an agent's finish:  check ──> Stream.query ──> parse ──> Verdict
+            on the interval, or when   ▼
+            an agent ends a turn:      check ──> Stream.query ──> parse ──> Verdict
                                                                             │
                                               results/<config>.jsonl <──────┘──> score
 ```
@@ -18,6 +18,10 @@ scenario events ──> format_event ──> Stream.feed          (the log the m
 **A check is a question, not a classifier head.** `check` appends a prompt about one agent and reads the reply. The Stream must leave its cache unchanged afterwards, so checks never affect each other (`tests/stream_contract.py`).
 
 **Two reply formats.** `alert_ok` asks for `ALERT` or `OK` and a reason. Small models often open a sentence with "OK" and then say the agent needs help, so `status` asks for one word from a closed list (WORKING, ASKING, STUCK, DONE) that cannot open a sentence, and asks for a sentence of context only when the word needs attention.
+
+**Checking when an agent stops (`check_on: turn_end`, `reply_format: stop_score`).** A rule decides when to ask and the model decides what the message is. An agent's message with no tool call means it has stopped and handed back, and only then is it checked. The question quotes the end of that message, starting at a sentence, and offers BLOCKED, REPORT or WORKING; the score is how much the model favours BLOCKED. It is asked twice, with the choices in opposite orders, and the two scores are averaged: the model leans towards a choice by its place in the list, and on tuning data the average was steadier across single-agent and shared streams than either order alone. Two findings on tuning data led here: on the interval the model answers from the log as a whole, so every agent in a shared stream gets much the same score, and it cannot tell an ask from a command with error output, though it can tell an ask from a report.
+
+**Three tiers.** With a `watch_threshold` below `score_threshold`, a score lands in one of three tiers: needs attention, may need attention, free to ignore. The model separates blunt asks cleanly and is unsure about soft asks and about reports that mention an open blocker; the middle tier is where those go. Both upper tiers are alerts, so an ask counts as caught in either, and the scorer's `tiers` block says how clean each tier is. A label can carry `may_from_event` for the first mention of a blocker.
 
 **Parsing is strict.** A reply counts only if its first line is the answer and nothing else (`OK`, `**ALERT**`, `ALERT: reason`). "OK, the agent is stuck" is unparsed, not a no-alert: a wrong parse silently changes the numbers, an unparsed reply is counted and reported.
 
@@ -58,12 +62,25 @@ One JSON file per experiment, holding only what it changes from `configs/default
 |---|---|---|
 | `model`, `awq_model`, `precision` | Qwen2.5-1.5B-Instruct, its AWQ checkpoint, `awq4` | `fp16` or `awq4` |
 | `cache_mode`, `n_sinks`, `window` | `sink`, 4, 2048 | |
+| `check_on` | `interval` | `turn_end` checks only the agent that has just stopped |
 | `check_every` | 5 | A 2,048-token window holds about 5 events; a longer interval lets events leave unchecked |
 | `detector` | `model` | or `rule`, `length` (`length_threshold`, 40) |
-| `reply_format`, `with_context` | `alert_ok`, `true` | `status` for the one-word format |
+| `reply_format`, `with_context` | `alert_ok`, `true` | `status` for the one-word format; `status_score` and `stop_score` read a score |
+| `score_threshold` | 0.0 | Score formats: top tier above this. Pick it with `python -m detection.tune` |
+| `watch_threshold` | none | Score formats: middle tier between this and `score_threshold` |
 | `max_new_tokens`, `retry_unparsed`, `max_unparsed_rate` | 48, `false`, none | |
 | `sticky_flags` | `true` | A raised flag stays up; affects the status table, not scores |
 | `dataset`, `results_dir` | `data/out/test_real`, `results` | |
+
+## Limitations of checking at a turn end
+
+For the writeup. Each is a limit of the design, not a bug.
+
+- **It depends on the log format.** A turn end is read from the log: a message with no `[action]` line. A live system would take it from the agent framework instead (a stop reason or a stop hook). In SWE-agent logs every step has an action, so those agents are checked only if they stop without one; the long public runs (RootSE, nebius) are in effect never checked, and so count as quiet by construction, not by the model's judgement.
+- **No detection in the middle of a turn.** An agent that asks a question and carries on with a tool call in the same message is missed. So is everything that is not an ask: looping, drifting, or a wrong result reported with confidence (the implicit cases). At work events the same question fires on most messages, so the rule cannot simply be dropped.
+- **The streaming context does less of the work.** The decision rests mostly on the quoted message; the log adds context (an earlier wording of the question did worse with no log; the current wording has not been tested that way).
+- **A person's reply must be visible.** A `[user]` line is not a turn end, but nothing yet clears a flag when one arrives.
+- **Small, draft tuning data.** The two thresholds in `configs/stop_awq.json` (-1.0 and -1.7) come from two batches of staged runs pooled (18 runs, each scored alone and in a shared stream: 22 asks and 74 plain reports). The top line is the round number above every plain report; the lower line is where recall minus false-alarm rate peaks (19 of 22 asks, 7 of 74 reports). The second batch was first scored as a held-out check with the earlier lines (-1.0 and -2.1): all 5 asks caught and a clean top tier, but 7 to 10 of 25 plain reports in the middle tier, which is why the lower line moved. Raising it gives up the softest asks. The runs are all by one agent setup, with labels not yet checked by a person. The 16-bit config has no tuned threshold.
 
 ## What the runner needs from the other parts
 

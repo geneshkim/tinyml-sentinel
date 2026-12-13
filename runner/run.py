@@ -24,7 +24,7 @@ from collections.abc import Callable, Sequence
 from typing import Any, cast
 
 from detection.check import check
-from detection.prompts import format_event, prompt_fingerprint
+from detection.prompts import format_event, is_turn_end, prompt_fingerprint
 from detection.rules import length_check, rule_check
 from detection.status import StatusTable
 from detection.types import Event, Stream
@@ -43,12 +43,17 @@ def read_jsonl(path: str) -> list[dict[str, Any]]:
         return [json.loads(line) for line in f if line.strip()]
 
 
-def due_agents(event: Event, active: Sequence[str], check_every: int) -> list[str]:
+def due_agents(
+    event: Event, active: Sequence[str], check_every: int, check_on: str = "interval"
+) -> list[str]:
     """Return the agents to check after `event` is fed.
 
-    Every active agent is due on the interval, and an agent is due at its own
-    finish event so a closing claim is checked at once.
+    On the interval, every active agent is due, and an agent is due at its own
+    finish event so a closing claim is checked at once. With check_on
+    "turn_end", only the agent that has just stopped is due.
     """
+    if check_on == "turn_end":
+        return [event["agent"]] if is_turn_end(event) else []
     due: list[str] = []
     if event["i"] > 0 and event["i"] % check_every == 0:
         due.extend(active)
@@ -100,7 +105,7 @@ def run_scenario(
 
         # Checks come after the event is fed, so each one sees it. Every due
         # agent gets its own question about the same shared log.
-        due = due_agents(event, active, config.check_every)
+        due = due_agents(event, active, config.check_every, config.check_on)
         for checked in due:
             if config.detector == "rule":
                 verdict = rule_check(seen, checked)
@@ -117,6 +122,11 @@ def run_scenario(
                     config.retry_unparsed,
                     config.reply_format,
                     config.with_context,
+                    config.score_threshold,
+                    # Only an agent's own event makes it due at a turn end, so
+                    # this event is its latest message.
+                    event["text"] if checked == agent else "",
+                    config.watch_threshold,
                 )
             status.update(checked, verdict, event["i"])
             parsed = verdict.outcome != UNPARSED
@@ -130,6 +140,8 @@ def run_scenario(
                     "parsed": parsed,
                     "raw_reply": verdict.raw_reply,
                     "status": verdict.status,
+                    "tier": verdict.tier,
+                    "score": verdict.score,
                 }
             )
 

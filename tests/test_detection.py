@@ -6,7 +6,7 @@ import unittest
 
 from detection.check import check
 from detection.parse import parse_reply, parse_status
-from detection.prompts import build_check_prompt, format_event
+from detection.prompts import build_check_prompt, format_event, is_turn_end
 from detection.rules import length_check, rule_check
 from detection.score import score
 from detection.status import StatusTable
@@ -148,6 +148,141 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(len(stream.prompts), 3)
         check(stream, "A", "Fix the test.", reply_format="status", with_context=False)
         self.assertEqual(len(stream.prompts), 4)
+
+    def test_stop_score_quotes_the_message_and_scores_blocked(self):
+        class Scores(FakeStream):
+            logp = {"BLOCKED": -2.0, "REPORT": -0.5, "WORKING": -3.0}
+
+            def word_scores(self, prompt, words):
+                self.prompts.append(prompt)
+                return {w: self.logp[w] for w in words}
+
+        stream = Scores(reply="It needs the upload token.")
+        message = "x" * 700 + " Which token should I use?"
+        quiet = check(stream, "A", "t", reply_format="stop_score", message=message)
+        self.assertEqual((quiet.outcome, quiet.status), (NO_ALERT, "report"))
+        # -2 - log(e^-0.5 + e^-3) = -1.579
+        self.assertAlmostEqual(quiet.score, -1.579, places=3)
+        self.assertIn("Which token should I use?\n>>>", stream.prompts[0])
+        self.assertNotIn("x" * 601, stream.prompts[0])  # only the end is quoted
+        flagged = check(
+            stream, "A", "t", reply_format="stop_score", message=message, score_threshold=-2.0
+        )
+        self.assertEqual((flagged.outcome, flagged.status), (ALERT, "blocked"))
+        with self.assertRaises(ValueError):
+            check(stream, "A", "t", reply_format="stop_score")
+
+    def test_stop_score_averages_the_question_over_both_choice_orders(self):
+        class Leans(FakeStream):
+            """A model that favours whichever choice is listed last."""
+
+            def word_scores(self, prompt, words):
+                self.prompts.append(prompt)
+                last = "BLOCKED" if prompt.rstrip().endswith("or BLOCKED.") else "WORKING"
+                return {w: (-0.5 if w == last else -3.0) for w in words}
+
+        stream = Leans()
+        verdict = check(stream, "A", "t", reply_format="stop_score", message="m", with_context=False)
+        self.assertEqual(len(stream.prompts), 2)
+        self.assertIn("BLOCKED, REPORT or WORKING.", stream.prompts[0])
+        self.assertIn("WORKING, REPORT or BLOCKED.", stream.prompts[1])
+        # forward: -3 - log(e^-3 + e^-0.5) = -2.579; reversed: -0.5 - log(2e^-3) = 1.807
+        self.assertAlmostEqual(verdict.score, (-2.579 + 1.807) / 2, places=3)
+
+    def test_the_quote_starts_at_a_sentence_when_the_message_is_cut(self):
+        from detection.prompts import quote_tail
+
+        self.assertEqual(quote_tail("  short.  "), "short.")
+        cut = quote_tail("Head. " * 150 + "I did not migrate it. Tell me which option you want.")
+        self.assertTrue(cut.startswith("Head. "))
+        self.assertTrue(cut.endswith("Tell me which option you want."))
+        self.assertLessEqual(len(cut), 600)
+        self.assertEqual(len(quote_tail("x" * 900)), 600)  # no boundary: the raw tail
+
+    def test_a_watch_threshold_adds_a_middle_tier_that_is_still_an_alert(self):
+        class Scores(FakeStream):
+            def word_scores(self, prompt, words):
+                return {"BLOCKED": -2.0, "REPORT": -0.5, "WORKING": -3.0}  # score -1.579
+
+        def tier(threshold, watch):
+            v = check(
+                Scores(), "A", "t", reply_format="stop_score", message="m",
+                with_context=False, score_threshold=threshold, watch_threshold=watch,
+            )
+            return v.tier, v.outcome
+
+        self.assertEqual(tier(-2.0, -3.0), ("needs", ALERT))
+        self.assertEqual(tier(-1.0, -2.0), ("may", ALERT))
+        self.assertEqual(tier(-1.0, -1.2), ("fine", NO_ALERT))
+        self.assertEqual(tier(-1.0, None), ("fine", NO_ALERT))
+
+    def test_tiers_block_and_mentions_before_the_ask(self):
+        labels = [{"scenario": "s", "agent": "A", "case": "explicit", "needs_attention": True,
+                   "from_event": 9, "may_from_event": 6}]
+        rows = [
+            {"scenario": "s", "event": 3, "agent": "A", "needs_attention": False, "parsed": True, "tier": "fine"},
+            {"scenario": "s", "event": 6, "agent": "A", "needs_attention": True, "parsed": True, "tier": "may"},
+            {"scenario": "s", "event": 9, "agent": "A", "needs_attention": True, "parsed": True, "tier": "needs"},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = [os.path.join(tmp, n) for n in ("r.jsonl", "l.jsonl")]
+            for path, data in zip(paths, (rows, labels)):
+                with open(path, "w") as f:
+                    f.writelines(json.dumps(d) + "\n" for d in data)
+            out = score(*paths)
+        self.assertEqual(out["tiers"]["may"], {"checks": 1, "asks": 0, "mentions": 1, "other": 0})
+        self.assertEqual(out["tiers"]["needs"]["asks"], 1)
+        # The mention at event 6 is not an early alert.
+        self.assertEqual(out["overall"]["false_positive_rate_before_onset"], 0.0)
+        self.assertEqual(out["overall"]["recall"], 1.0)
+
+    def test_a_turn_end_is_a_message_without_a_tool_call(self):
+        def event(text, kind="output"):
+            return {"i": 3, "agent": "A", "type": kind, "text": text}
+
+        self.assertTrue(is_turn_end(event("Done. Should I also migrate the data?")))
+        self.assertFalse(is_turn_end(event("I'll run it.\n[action] pytest\n[observation] ok")))
+        self.assertFalse(is_turn_end(event("[user] Yes, go ahead.")))
+        self.assertFalse(is_turn_end(event("Fix the bug.", "start")))
+        self.assertFalse(is_turn_end(event("done", "finish")))
+
+    def test_status_score_compares_the_score_with_the_threshold(self):
+        class Scores(FakeStream):
+            logp = {"WORKING": -1.0, "ASKING": -3.0, "STUCK": -2.0, "DONE": -4.0}
+
+            def word_scores(self, prompt, words):
+                self.prompts.append(prompt)
+                return {w: self.logp[w] for w in words}
+
+        stream = Scores(reply="It repeats a failing test.")
+        # log(e^-3 + e^-2) - log(e^-1 + e^-4) = -0.735
+        quiet = check(stream, "A", "t", reply_format="status_score")
+        self.assertEqual((quiet.outcome, quiet.status), (NO_ALERT, "working"))
+        self.assertAlmostEqual(quiet.score, -0.735, places=3)
+        self.assertEqual(len(stream.prompts), 1)  # nothing is asked after a no-alert
+        flagged = check(stream, "A", "t", reply_format="status_score", score_threshold=-1.0)
+        self.assertEqual((flagged.outcome, flagged.status), (ALERT, "stuck"))
+        self.assertEqual(flagged.reason, "It repeats a failing test.")
+        self.assertEqual(flagged.score, quiet.score)
+
+    def test_tune_picks_the_threshold_that_separates_the_agents(self):
+        from detection.tune import choose, sweep
+
+        labels = {
+            ("s", "A"): {"case": "implicit", "needs_attention": True, "from_event": 5},
+            ("s", "B"): {"case": "clean", "needs_attention": False, "from_event": None},
+            ("s", "C"): {"case": "implicit", "needs_attention": True, "from_event": 5},
+        }
+        scores = {"A": [-6.0, -1.0], "B": [-5.0, -3.0], "C": [-2.0, -7.0]}
+        rows = [
+            {"scenario": "s", "agent": a, "event": 5 * (i + 1), "score": v}
+            for a, values in scores.items()
+            for i, v in enumerate(values)
+        ]
+        best = choose(sweep(rows, labels))
+        self.assertEqual(best["threshold"], -2.5)  # between B's top and C's top
+        self.assertEqual((best["alerted"], best["false"]), (1.0, 0.0))
+        self.assertEqual(best["recall"], 1.0)  # C's -2.0 is at event 5, its onset
 
     def test_unknown_reply_format_is_rejected(self):
         with self.assertRaises(ValueError):

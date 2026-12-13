@@ -1,9 +1,17 @@
 {
  "seed": 5940,
  "sources": {
-  "work/rootse":       {"dev": 20, "test_real": "rest"},
-  "work/nebius_clean": {"dev": 20, "test_real": "rest"},
-  "work/nebius_calib": {"calibration": "rest"}
+  "work/rootse": {
+   "dev": 20,
+   "test_real": "rest"
+  },
+  "work/nebius_clean": {
+   "dev": 20,
+   "test_real": "rest"
+  },
+  "work/nebius_calib": {
+   "calibration": "rest"
+  }
  },
- "_note": "Add new sources (work/own_runs, work/synthetic) at the END so existing assignments do not change."
+ "_note": "Add new sources (work/own_runs, work/synthetic) at the END so existing assignments do not change. This plan gives the Dec 5 layout only: on Dec 10, 25 runs were moved from test_real to dev and the own runs were split by hand (out/MANIFEST.json: resplit, own_split)."
 }

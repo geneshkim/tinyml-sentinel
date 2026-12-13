@@ -21,14 +21,23 @@ class Config:
     cache_mode: str  # full | sink
     n_sinks: int  # 0 turns sinks off
     window: int  # recent tokens kept
-    check_every: int  # events between checks
+    check_every: int  # events between checks (check_on=interval)
     dataset: str  # folder with scenarios/ and labels.jsonl
     # 4-bit AWQ checkpoint, used when precision is awq4: Hub id or local folder
     awq_model: str = "Qwen2.5-1.5B-Instruct-AWQ-W4A16"
     # Detection and runner settings
     detector: str = "model"  # model | rule | length
     length_threshold: int = 40  # detector=length alerts at this many output events
-    reply_format: str = "alert_ok"  # alert_ok | status
+    # interval: every active agent, every check_every events and at its finish.
+    # turn_end: only the agent that has just stopped without a tool call.
+    check_on: str = "interval"
+    reply_format: str = "alert_ok"  # alert_ok | status | status_score | stop_score
+    # Score formats: flag an agent whose score is above this. The
+    # score is kept in every result row, so another threshold needs no new run.
+    score_threshold: float = 0.0
+    # Score formats: a lower cut for a middle tier, "may need attention". A
+    # score between the two is still an alert. None means two tiers only.
+    watch_threshold: float | None = None
     # Tokens the sink Stream reads per forward pass; 1 is token-at-a-time.
     feed_chunk: int = 1
     # reply_format=status: ask for a sentence of context when the status needs attention
@@ -48,7 +57,8 @@ _CHOICES: dict[str, tuple[str, ...]] = {
     "precision": ("fp16", "awq4"),
     "cache_mode": ("full", "sink"),
     "detector": ("model", "rule", "length"),
-    "reply_format": ("alert_ok", "status"),
+    "reply_format": ("alert_ok", "status", "status_score", "stop_score"),
+    "check_on": ("interval", "turn_end"),
 }
 
 
@@ -90,8 +100,11 @@ def load_config(path: str, defaults: str | None = None, **overrides: Any) -> Con
     # JSON has no way to say which type a field wants, and "no" or 1.5 would
     # otherwise load and behave as true or as a number of tokens.
     for f in fields(Config):
-        if f.type in (int, bool, str) and type(values.get(f.name, f.default)) is not f.type:
+        value = values.get(f.name, f.default)
+        if f.type in (int, bool, str) and type(value) is not f.type:
             raise ValueError(f"{path}: {f.name} must be {f.type.__name__}")
+        if f.type is float and type(value) not in (int, float):
+            raise ValueError(f"{path}: {f.name} must be a number")
     config = Config(**values)
     for field, choices in _CHOICES.items():
         if getattr(config, field) not in choices:

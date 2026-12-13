@@ -1,0 +1,9 @@
+{
+  "reply_format": "stop_score",
+  "check_on": "turn_end",
+  "precision": "fp16",
+  "feed_chunk": 512,
+  "with_context": false,
+  "score_threshold": -1.0,
+  "watch_threshold": -1.7
+}
