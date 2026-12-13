@@ -144,6 +144,42 @@ class ModelBrainTest(DemoTest):
         row = state["agents"][0]
         self.assertEqual((row["tier"], row["flagged"], row["finished"]), ("needs", True, True))
 
+    def needs_then(self, *later):
+        """A run where A stops on an ask (needs), then `later` events; played to its end."""
+        from engine import ModelBrain, Show
+
+        config = load_config(os.path.join(ROOT, "configs", "stop_awq.json"))
+        events = [event(0, "A", "Change the limit.", "start"), event(1, "A", "I need Quality sign-off first.")]
+        events += [event(2 + k, "A", text) for k, text in enumerate(later)]
+        show = Show(id="t", title="t", note="", events=events, labels=[],
+                    brain=ModelBrain(ScoreStream, "test", "test", config), check_on=config.check_on)
+        engine, state, _ = played(self, show)
+        self.assertEqual(state["status"], "finished", state["error"])
+        return engine, state
+
+    def marks(self, state):
+        return [(i["kind"], i["at"], i.get("tier") or i.get("by"))
+                for i in state["items"] if i["kind"] in ("check", "resumed")]
+
+    def test_a_persons_line_in_the_log_clears_a_needs_flag_and_is_not_checked(self):
+        _, state = self.needs_then("[user] Quality signed off on it; go ahead.")
+        self.assertEqual(self.marks(state), [("check", 1, "needs"), ("resumed", 2, "person")])
+        row = state["agents"][0]
+        self.assertEqual((row["tier"], row["flagged"], row["checks"]), ("fine", False, 1))
+
+    def test_a_typed_reply_clears_a_needs_flag_and_is_not_checked(self):
+        engine, state = self.needs_then()
+        self.assertEqual(state["agents"][0]["tier"], "needs")
+        self.assertEqual(engine.inject("A", "[user] Signed off; go ahead."), "")
+        deadline = time.monotonic() + 10
+        while engine.state()["fed"] < 3 and time.monotonic() < deadline:
+            time.sleep(0.005)
+        time.sleep(0.05)
+        state = engine.state()
+        self.assertEqual(self.marks(state), [("check", 1, "needs"), ("resumed", 2, "person")])
+        row = state["agents"][0]
+        self.assertEqual((row["tier"], row["flagged"], row["checks"], row["typed"]), ("fine", False, 1, 1))
+
     def test_got_it_clears_a_flag_of_either_tier(self):
         engine, state, _ = played(self, self.show(ScoreStream()))
         self.assertEqual(engine.ack("B"), "")

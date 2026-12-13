@@ -8,8 +8,10 @@ checked at once, and can clear a flag ("Got it").
 The board has three tiers (detection.verdict): needs attention, may need
 attention, and fine. A check that carries a tier is made when an agent stops,
 so its flag means the agent is waiting on a person. That flag stays up while
-the agent is silent and comes down when the agent sends anything more: an
-agent that carries on is not blocked. Its closing finish line does not count.
+the agent is silent and comes down in three ways: the agent sends anything
+more (an agent that carries on is not blocked), a person sends it a message (a
+[user] line, which is logged under the agent, in the script or typed on the
+page), or a person presses "Got it". Its closing finish line does not count.
 A flag from a check without a tier (the keyword rules) stays until it is
 cleared by hand.
 
@@ -31,7 +33,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from detection.check import check
-from detection.prompts import format_event, quote_tail
+from detection.prompts import format_event, is_turn_end, quote_tail
 from detection.rules import RECENT_EVENTS, rule_check
 from detection.verdict import ALERT, FINE, NEEDS, UNPARSED, Verdict
 from runner.run import due_agents
@@ -601,10 +603,14 @@ class Engine:
             if event["type"] == "output":
                 row["last"] = _last_line(event["text"])
                 if row["flagged"] and row["waiting"]:
-                    # The agent has sent something more, so it is not waiting.
+                    # The agent has sent something more, or a person has
+                    # written to it ([user]): either way it is not waiting.
                     # If this event is itself a stop, the check below judges it.
+                    replied = event["text"].lstrip().startswith("[user]")
                     self._lower(row)
-                    self._add_item({"kind": "resumed", "agent": agent, "at": event["i"]})
+                    self._add_item(
+                        {"kind": "resumed", "agent": agent, "at": event["i"], "by": "person" if replied else "agent"}
+                    )
             if event["type"] == "finish":
                 row["finished"] = True
                 row["last"] = event["text"]
@@ -640,7 +646,11 @@ class Engine:
                         self._rows[name]["seen"] = numbers.get("seen_tokens")
                         self._rows[name]["cached"] = numbers.get("cached_tokens")
             self._add_item(item)
-            if injected:
+            if injected and self.show.check_on == "turn_end":
+                # A typed line is checked at once if it is a stop. A person's
+                # reply ([user]) or a line with a tool call is not one.
+                due = [agent] if is_turn_end(event) else []
+            elif injected:
                 due = [agent]
             elif hasattr(self.brain, "due"):
                 due = self.brain.due(event, self._active, self.check_every)

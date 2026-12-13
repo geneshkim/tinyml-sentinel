@@ -311,7 +311,7 @@
       <form class="say" id="say">
         <select id="say-agent" aria-label="Speak as agent"></select>
         <input id="say-text" autocomplete="off" maxlength="2000"
-          placeholder="Speak as an agent: type a line of its output, then Enter">
+          placeholder="Speak as an agent: type a line of its output, then Enter. Start with [user] to reply to it as a person">
         <button class="btn" type="submit">Send</button>
       </form>
       <div class="presets" id="presets"></div>
@@ -454,7 +454,7 @@ function addItems(items) {
         node = el("div", "ck", "✓ " + word + ": Agent " + item.agent + " " + (item.status ? item.status.toUpperCase() : "OK") + (state.brain.key !== "rules" ? reason : "") + took);
       }
     } else if (item.kind === "resumed") {
-      node = el("div", "ck ack", "● Agent " + item.agent + " carried on: its flag is down");
+      node = el("div", "ck ack", "● " + (item.by === "person" ? "a person replied to Agent " + item.agent : "Agent " + item.agent + " carried on") + ": its flag is down");
     } else if (item.kind === "ack") {
       node = el("div", "ck ack", "● you cleared Agent " + item.agent + "'s flag");
     }
@@ -531,7 +531,7 @@ function renderBoard() {
         : "Needs attention" + (agent.flag_status && !scored ? ": " + agent.flag_status : "")));
       const button = el("button", "gotit", "Got it");
       button.dataset.agent = agent.id;
-      button.title = agent.waiting ? "Clear this flag: you have seen it. It also clears when the agent sends anything more"
+      button.title = agent.waiting ? "Clear this flag: you have seen it. It also clears when the agent sends anything more or a person messages it"
         : "Clear this flag: you have seen it";
       side.append(button);
     } else if (agent.finished) {
@@ -571,7 +571,7 @@ function renderBoard() {
     entry("needs", "Needs attention");
     entry("fine", "Quiet");
   }
-  entry("", byStops() ? "Checked when an agent stops. A flag stays up until the agent sends anything more, or you clear it"
+  entry("", byStops() ? "Checked when an agent stops. A flag stays up until the agent sends anything more, a person messages it, or you press Got it"
     : "Checked every " + state.check_every + " events");
   key.title = byStops() ? "A flag means the agent has stopped and is waiting on a person. Sentinel only watches: it does not block the agent." : "";
 }
