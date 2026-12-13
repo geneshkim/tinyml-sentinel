@@ -1,0 +1,429 @@
+Sentinel StreamingLLM implementation walkthrough
+
+1. What is included and what to study first
+
+Read these in order:
+1. streaming/sentinel_streaming.py: StreamingQwen.__init__ (line 42) and
+   reset (line 62): settings and the four pieces of streaming state.
+2. keep_indices (line 23): the complete eviction policy.
+3. rotate (line 18), then _step (line 75): positional rotation and one
+   forward pass through the existing Qwen decoder layers.
+4. append_ids (line 115) and append_text (line 132): incoming chunks.
+5. temporary (line 142): reversible query state.
+6. streaming/sentinel_streaming.ipynb: check_model in section 2 and
+   measure in section 5: correctness checks and measurements.
+
+The Python module is the importable implementation. The notebook contains
+examples, checks, model loading and measurements. The upstream MIT license
+is retained in STREAMING_LLM_LICENSE.txt.
+No intervention detector, status table, labels or evaluation data generator
+was added. The proposal's shared tagged-agent stream is the intended use.
+
+2. Ordinary Qwen2.5 attention and caching
+
+A token ID is an integer selecting a vocabulary item. An embedding turns it
+into a hidden vector. Each decoder layer normalizes this vector, projects
+it into queries Q, keys K and values V, performs attention, then applies
+an output projection. It adds this result to the original hidden vector
+(a residual connection). A second normalization and MLP, or feed-forward
+network, form another residual block. Finally Qwen normalizes the last
+layer output and applies its language-model head to produce vocabulary
+logits. Logits are scores for the next token, not probabilities.
+
+Causal attention permits a token to attend to earlier tokens and itself,
+but not future tokens. For one head the attention formula is:
+  scores = Q times transpose(K) / sqrt(head_dim)
+  weights = softmax(scores)
+  output = weights times V
+Softmax converts scores into nonnegative weights summing to one.
+
+Ordinary inference saves every previous K and V at every layer. When a new
+token arrives, its Q is compared with the saved keys and its K/V are
+appended. Old tokens do not need to pass through the decoder again. Without
+eviction, persistent KV storage grows linearly with the total token count.
+Ordinary Qwen caches keys after their positional rotation.
+
+Qwen2.5-1.5B-Instruct has hidden size 1536, 28 layers, 12 query heads,
+2 key/value heads, and head dimension 128. This is grouped-query attention,
+or GQA: each KV head serves six query heads. Keeping only 2 KV heads in
+storage is important; expanding to 12 would unnecessarily multiply cache
+memory by six. The native Transformers eager_attention_forward function
+handles the temporary expansion and float32 softmax.
+
+3. Where the implementation comes from
+
+The core StreamingLLM ideas are adapted from MIT HAN Lab's existing code:
+- kv_cache.py, StartRecentKVCache.evict_for_space: retain initial tokens
+  plus the tail, reserving room before processing new tokens.
+- pos_shift/modify_llama.py: store unrotated keys and apply RoPE using
+  their current cache positions each time attention runs.
+The implementation specializes these ideas to one incoming token and the
+Qwen2.5 architecture. It is not a new implementation of transformer math.
+
+Transformers supplies the tokenizer, pretrained model loader, original
+embedding, projections, normalization layers, MLP, rotary frequency
+calculation, rotate_half, eager attention, and language-model head.
+_step explicitly orchestrates the same two Qwen decoder residual blocks
+so the cache can remain a simple list, without monkey-patching the model
+or depending on changes in Transformers' DynamicCache internals.
+
+New Sentinel glue consists of the stream object, input-chunk interface,
+original-offset bookkeeping, temporary-query context manager, and notebook
+checks and measurements. The notebook follows Nora's formatting and
+measurement conventions for the short-stream workload.
+
+Sources:
+https://arxiv.org/abs/2309.17453
+https://github.com/mit-han-lab/streaming-llm/blob/main/streaming_llm/kv_cache.py
+https://github.com/mit-han-lab/streaming-llm/blob/main/streaming_llm/pos_shift/modify_llama.py
+https://github.com/huggingface/transformers/blob/v5.20.2/src/transformers/models/qwen2/modeling_qwen2.py
+https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/blob/main/config.json
+
+4. Inputs, outputs and state
+
+Construct StreamingQwen(model, sinks=4, recent=508). The total capacity C
+is sinks + recent, here 512. sinks may be zero; recent must be at least
+one because it includes the token currently arriving. The model must fit
+on a single CPU or GPU. This is inference-only and calls model.eval().
+Only default Qwen2.5 RoPE and full-attention decoder layers are supported.
+The original model.forward is unchanged and can still be used normally.
+
+State on the stream object:
+- kv: a list with one (K, V) pair per decoder layer. Each tensor has shape
+  [1, num_key_value_heads, cache_tokens, head_dim]. K is unrotated.
+- token_indices: original stream offsets for retained tokens. This is
+  diagnostic metadata, not the position IDs supplied to RoPE.
+- seen: total number of input tokens consumed, including discarded tokens.
+- last_logits: the latest [1, vocabulary_size] next-token scores, or None
+  if no token has arrived. This is not a history of all previous logits.
+reset() empties all four. It starts a new stream with the same model.
+
+append_ids accepts a one-dimensional list/tensor or a [1, N] tensor of
+IDs, and returns the final [1, vocabulary_size] logits. Empty input leaves
+state unchanged. Callers supplying padded batches are not supported.
+append_text accepts a tokenizer and new text, tokenizes just that text,
+and forwards its IDs to append_ids.
+
+_step takes one [1, 1] ID tensor. Its hidden vectors have shape
+[1, 1, 1536]. Q has shape [1, 12, 1, 128]. Newly projected K/V have
+shape [1, 2, 1, 128]; concatenating the retained cache produces
+[1, 2, T, 128]. RoPE cosine/sine tensors have shape [1, T, 128].
+rotate adds a head axis for broadcasting. Attention scores have shape
+[1, 12, 1, T]. The returned attention vectors are reshaped back to
+[1, 1, 1536] before the output projection and residual addition.
+Only existing past tokens and the new token are present, so this single
+query requires no future-token mask. That would change for batched chunks.
+
+5. Eviction, with a concrete example
+
+keep_indices takes the current length, sink count and recent count. It
+returns which old cache slots to retain before appending one new token.
+Until the capacity is reached, it retains everything. At capacity it
+retains the first sinks slots and the last recent - 1 slots. The new token
+fills the final recent slot. No zero-length negative slice is used.
+
+Example: sinks = 2, recent = 3, capacity = 5. After token offsets 0 through
+4 arrive, the cache holds [0, 1, 2, 3, 4]. Before processing token 5,
+keep_indices returns slots [0, 1, 3, 4]. Offset 2 is evicted. After
+processing token 5, token_indices is [0, 1, 3, 4, 5]. After token 6,
+it is [0, 1, 4, 5, 6]. The attention positions for either full five-token
+cache are always [0, 1, 2, 3, 4], not these original stream offsets.
+For sinks = 0 and recent = 5, the cache simply retains the newest five.
+For recent = 1, the old recent portion is empty before each new token.
+
+StreamingLLM observes that early tokens often receive substantial attention
+weight even when their literal content is not important. Keeping these
+attention sinks stabilizes attention when older context is removed. They
+are not a summary, and keeping four tokens does not retain an entire
+system prompt. This implementation preserves initial real tokens; it does
+not add a trained sink token. Whether four is best for Sentinel remains
+an empirical question for the team's detector evaluation.
+
+6. RoPE and why shifting is necessary
+
+RoPE means rotary positional embedding. It encodes position by rotating
+pairs of coordinates in each Q and K vector. Different coordinate pairs
+rotate at different frequencies. For a vector x at position p:
+  rotated(x, p) = x * cos(p * frequency)
+                  + rotate_half(x) * sin(p * frequency)
+Qwen's rotate_half uses the first and second halves of the head vector as
+coordinate pairs. Values V are not rotated. Dot products of rotated Q and
+K depend on their relative positions.
+
+If we evicted tokens but retained keys rotated at old absolute positions,
+while assigning compact positions to new queries, their relative angles
+would no longer match the desired compact cache. Letting all positions
+grow forever instead also differs from StreamingLLM's compact-position
+policy and can exceed positions used during training.
+
+The solution is visible at _step lines 98 to 100: save K before rotation,
+rotate every retained K using positions 0 through T - 1, and rotate the
+new Q using position T - 1. The model's own rotary embedding computes the
+cosines and sines. There is no repeated undoing of rounded rotations,
+which avoids accumulated inverse-rotation error.
+
+In the example cache [0, 1, 3, 4, 5], original token 3's key is rotated
+at cache position 2; token 5's Q and K use position 4. On the next step,
+retained token 4 moves to position 2. Its raw K does not change; the
+rotation used for this attention calculation does.
+
+Only keys are re-positioned. Their original hidden states and V tensors
+are not recomputed. Therefore after eviction this does not equal running
+ordinary inference again on the shortened text. Before eviction, compact
+and ordinary positions coincide, so logits should agree numerically.
+
+7. Processing tagged interleaved output
+
+Use one StreamingQwen object. Call append_text for each arriving event:
+  stream.append_text(tok, '[agent-A] stdout: Running tests.\n')
+  stream.append_text(tok, '[agent-B] stdout: Reading parser.py.\n')
+The tags are ordinary model input tokens and consume cache slots. No
+separate agent caches are created. Event ordering belongs to the caller;
+serialize calls because the object is not thread safe.
+
+append_ids splits each incoming chunk into individual tokens. This is
+simple, bounds every attention step, and makes identical token sequences
+produce identical results regardless of how they are split into chunks.
+Previous tokens are never tokenized or passed through the decoder again.
+The cost is slower ingestion than a batched prompt prefill. It is an
+intentional minimal implementation, not an optimized serving engine.
+
+Subword tokenization can merge characters across a chunk boundary. Thus
+separately tokenizing arbitrary text fragments need not equal tokenizing
+their concatenation. Prefer complete formatted events, or pass IDs from
+one upstream tokenizer if exact tokenization boundaries matter. Do not
+repeatedly apply a chat template to all prior text. If a system prompt
+or chat opening is needed, append it once; the detector supplies any
+appropriate query suffix. Protocol and detector prompt design are outside
+this module.
+
+8. Temporary queries
+
+Use:
+  with stream.temporary():
+      logits = stream.append_text(tok, query_text)
+      # Optionally generate tokens by argmax and append_ids here.
+
+The notebook includes a short greedy generation example. A query is an
+ordinary continuation of the retained stream; its formatting is supplied
+by the caller. There is no built-in intervention decision or chat policy.
+
+On entry, temporary saves references to kv, token_indices, seen and
+last_logits. _step always builds new tensors and lists rather than writing
+into old ones. The saved cache therefore remains intact without a full
+clone. The finally block restores all four state fields on both normal
+exit and an exception. Query input tokens and generated tokens are thus
+removed from streaming history together. No model weights are modified.
+
+Do not edit kv tensors in place or change the budgets inside the block.
+The checks compare saved tensors bit-for-bit and also compare the next real
+token's output against a stream that was never queried. A long query can
+evict logs from its own working copy; restoration cannot make discarded
+logs visible while that query is running. Saved plus working caches take
+roughly twice the persistent KV memory; attention and allocation temporaries
+add more. Nested temporary blocks retain additional snapshots, so avoid
+nesting when predicting a fixed two-cache memory budget.
+
+9. Interaction with AWQ
+
+AWQ changes how projection weights are represented and evaluated. It does
+not replace RoPE, GQA or the streaming eviction policy. Nora's W4A16
+checkpoint quantizes weights to four bits while activations remain 16-bit.
+Our K/V tensors remain activation tensors, not four-bit weights. The
+expected KV byte count is the same for original and AWQ models at equal
+activation dtype and capacity.
+
+Section 1 sets MODEL_ID and AWQ_PATH to these Hugging Face repositories:
+  Qwen/Qwen2.5-1.5B-Instruct
+  nalshareef/Qwen2.5-1.5B-Instruct-AWQ-W4A16
+AutoModelForCausalLM.from_pretrained downloads the weights on first use.
+An existing local checkpoint directory also works. Pass either directly
+to the loader. A Hub ID can contain a slash without being a local path.
+On GPU, use dtype='auto', device_map='cuda', attn_implementation='eager'.
+The AWQ config specifies asymmetric four-bit pack-quantized weights,
+group size 128 and an unquantized lm_head.
+Transformers selects the loader from that config.
+
+The checkpoint starts with packed projection weights. A native forward on
+one token triggers the model's decompression hook. The custom decoder
+calls q_proj, k_proj, v_proj, o_proj and the MLP directly, bypassing the
+outer forward. Starting the custom path on a freshly loaded AWQ model
+can therefore encounter a Linear with no materialized weight. Initialize
+each AWQ model with model(input_ids=ids[:, :1], use_cache=False) under
+torch.inference_mode() before passing tokens to the custom decoder.
+The notebook worker records the packed projection tensors and allocated
+memory first, then initializes AWQ before checks, warm-up and timing.
+
+The checkpoint on disk remains packed. On the T4, AWQ used 1,094.7 MiB
+immediately after load versus 2,944.4 MiB for the original. After warm-up
+AWQ used 2,987.9 MiB versus 2,952.5 MiB in the short runs. This backend
+loses the load-time advantage during inference. Each model is tested
+against its own ordinary forward because quantization changes predictions.
+
+10. Why KV memory remains bounded
+
+Let L be layer count, Hkv the KV-head count, D head dimension, C capacity,
+and B bytes per tensor element. Persistent KV bytes at capacity are:
+  2 * L * Hkv * C * D * B
+The factor 2 is for keys and values. Batch size is one.
+For Qwen2.5-1.5B at 16 bits, this is 28672 bytes per retained token.
+At capacity 512, that predicts 14 MiB. The T4 experiments measured
+7 MiB at 256 retained tokens and 56 MiB at 2,048, as the formula predicts.
+
+cache_bytes sums the actual tensor element counts and element sizes.
+The cache has at most C entries per layer at every completed step. The
+offset list is also capped at C; only a scalar count grows. Input chunks
+and their tokenization use caller-dependent temporary memory. No full text
+or full stream of logits is accumulated by the module.
+
+Eviction concatenation, rotated keys, expanded GQA heads, and attention
+scores consume working memory. During an ordinary step the old cache and
+new cache can coexist, so peak GPU memory exceeds persistent KV bytes.
+During a temporary query, the saved cache also coexists. These allocations
+remain proportional to capacity, not total stream length, for bounded
+incoming chunk sizes and a fixed number of simultaneous snapshots.
+
+11. How to change the behavior
+
+Choose sinks and recent when constructing a new stream. Examples:
+  StreamingQwen(model, sinks=4, recent=508)  # total 512
+  StreamingQwen(model, sinks=0, recent=512)  # same total, no sinks
+  StreamingQwen(model, sinks=4, recent=1020) # total 1024
+For an equal-memory sink comparison keep sinks + recent constant. The
+short experiment uses 256, with 4 + 252 versus 0 + 256. The long run
+compares 4 + 2,044 against full context. Total capacity must
+not exceed the model's configured maximum position count. Changing budgets
+midstream can reinterpret which tokens are sinks; construct a new object
+or reset rather than doing that.
+
+To change eviction, edit keep_indices. Its output should be chronological,
+unique old cache slots, with room for the new token and no more than C - 1
+retained old tokens. _step uses that same selection for every layer and
+for token_indices. Keep compact RoPE positions unless you are deliberately
+studying another positional policy. Update the exact-offset checks too.
+
+To process several new tokens in parallel would require a causal mask,
+matching positional IDs for every query, and a carefully defined eviction
+schedule. Simply removing the loop in append_ids is not correct. Keep the
+current version while learning the implementation.
+
+12. Running checks and measurements
+
+From the repository root, teammates can import the module with:
+  from streaming.sentinel_streaming import StreamingQwen
+Then construct it with an already loaded model. No installation of the
+upstream streaming-llm package is needed.
+
+Open streaming/sentinel_streaming.ipynb from this repository or streaming/.
+Sections 1 through 3 run without pretrained weights or a GPU after installing
+PyTorch and Transformers. Before eviction, check_model feeds the same
+single token to StreamingLLM and ordinary Transformers at each step.
+The native model carries its own DynamicCache between calls. The test
+compares every vocabulary logit at every step using the existing tolerances.
+pre_eviction_max_abs_error is the largest difference from that reference.
+
+A separate forward processes the same 16 IDs in one prefill. The
+prefill_diagnostic result records max_abs_error against streaming and
+within_tolerance using the same absolute and relative tolerances. A false
+result leaves the eviction, chunk consistency and query restoration checks
+free to run. Those checks still assert their own correctness conditions.
+
+The Colab Tesla T4 runs used Python 3.13.16, PyTorch 2.14.1+cu130,
+Transformers 5.20.2, compressed-tensors 0.20.1 and Accelerate 1.16.0.
+Transformers 5.23.0 failed to load the AWQ checkpoint. Follow the pinned
+setup in README.md, restart the kernel, and keep the checkpoint Hub IDs
+in section 1. Running query_demo(AWQ_PATH) in section 4 demonstrates the
+same initialization. The quantization recipe is only needed to produce
+a new checkpoint.
+
+Section 5 starts a fresh worker per checkpoint and cache policy to isolate
+GPU allocations. Each measured length starts from an empty cache. Eight
+warm-up tokens precede peak reset. CUDA synchronization brackets timing.
+The report records persistent KV bytes at the end, peak allocated CUDA
+memory including weights and temporaries, resident memory after warm-up,
+and tokens/s. GPU driver allocations are outside PyTorch's peak counter.
+
+Section 6 replays the same pretokenized sentence repeated to supply 128,
+512 and 1,024 tokens to all six checkpoint/policy pairs. DATA optionally
+selects existing data/out/dev/scenarios logs for a separate timing run.
+Section 7 repeats the token IDs for four tagged lines to supply 1,024,
+2,048, 4,096, 8,192 and 16,384 tokens. It runs only full context and
+StreamingLLM on the original checkpoint. Both experiments used eager
+attention and one repetition. Increasing repeats reports median throughput
+and maximum peak allocated memory across repetitions.
+
+Each invocation creates a separate directory under streaming/runs/ and
+updates its report after each worker, including failures. The recorded
+T4 reports are streaming_results.json and streaming_long_results.json
+in streaming/. See results.txt for the measurements and their scope.
+
+13. Checks actually executed and remaining work
+
+The revised tiny-model checks passed on CPU with Transformers 5.20.2 and
+PyTorch 2.10.0+cpu:
+- Full notebook check_model with a random two-layer Qwen2, four query heads
+  and two KV heads, vocabulary 97, FP32.
+- Before eviction, native cached inference matched exactly. The prefill
+  diagnostic differed by at most 0.00000011920928955 and passed the
+  existing tolerances of 0.000002 absolute and 0.00002 relative.
+- After eviction: maximum absolute difference 0 against native Qwen with
+  explicitly repositioned retained keys in a Transformers cache.
+- Exact retention and memory bound for (sinks, recent) pairs (0,5), (2,3),
+  (0,1), and (4,1), checked after every token through 16 tokens.
+- Exact token-chunk invariance, query restoration on normal and exception
+  exits, and identical subsequent continuation after query restoration.
+- A 64-token CPU stream with actual tensor-byte measurements. At 8, 32,
+  and 64 tokens the ordinary cache occupied 2048, 8192, and 16384 bytes;
+  both five-token bounded caches stayed at 1280 bytes. These are tiny-model
+  measurements. The short-stream JSON includes them under cpu_smoke.
+
+Published checkpoint checks on CPU, December 2, 2026
+
+Both Hub IDs loaded on CPU with dtype='auto' (BF16) and eager attention.
+Versions: Python 3.11, PyTorch 2.10.0+cpu, Transformers 5.20.2,
+compressed-tensors 0.20.1, Accelerate 1.16.0. The AWQ q_proj contained
+weight_packed, weight_scale and weight_zero_point at load time. The runtime
+decompressed weights on first forward. The checkpoint itself stayed packed.
+
+To reproduce on CPU after section 2, run the following for one model at a
+time in a fresh process or kernel. Set repo to MODEL_ID or AWQ_PATH:
+  torch.set_num_threads(4)
+  tok = AutoTokenizer.from_pretrained(MODEL_ID)
+  text = "The agent ran the test suite, read the failing output and edited the parser again."
+  ids = tok.encode((text + chr(10)) * 2, add_special_tokens=False, return_tensors="pt")
+  model = AutoModelForCausalLM.from_pretrained(
+      repo, dtype="auto", device_map="cpu", attn_implementation="eager").eval()
+  if repo == AWQ_PATH:
+      with torch.inference_mode():
+          model(input_ids=ids[:, :1], use_cache=False)
+  print(check_model(model, ids))
+The check takes the first 16 token IDs. Tested Hub revisions:
+  Original: 989aa7980e4cf806f80c7fef2b1adb7bc71aa306
+  AWQ: 3b4c911fefb3f84c803209ed5b55c007da2e3bec
+
+Both checkpoints passed the revised suite. Across the 16 test tokens,
+StreamingLLM matched ordinary token-by-token Transformers inference
+exactly before eviction. Both also matched the shifted native reference
+after eviction and passed the retention, KV size, chunk consistency and
+temporary-query restoration checks.
+
+For the original checkpoint the full-sequence prefill diagnostic recorded
+max_abs_error = 0 and within_tolerance = true. For AWQ it recorded
+max_abs_error = 0.1875 and within_tolerance = false. Both comparisons used
+the existing BF16 tolerances of 0.05 absolute and 0.02 relative. All
+subsequent AWQ checks ran in that same invocation of check_model.
+
+On the T4, both published checkpoints also had zero maximum error on the
+matched references. The separate batched prefill exceeded tolerance for
+both (original 0.28125, AWQ 0.296875). At 16,384 tokens on the original
+checkpoint, bounding the cache reduced KV from 448 to 56 MiB, while peak
+allocated GPU memory fell from 3,498.9 to 3,079.3 MiB and ingestion slowed
+from 21.5 to 16.0 tokens/s. These were synthetic, token-by-token runs.
+The team's trajectories, newer event-level ingestion, and intervention
+detection quality require separate evaluation.
+
+Limitations: one sequence, one device, no padding, no training, no model.generate
+adapter, default RoPE only, no optimized chunk prefill, no concurrent calls.
+A bounded cache cannot recover evicted facts. Attention sinks do not guarantee
+that Sentinel can detect an old unresolved problem. The detector and data
+teammates remain responsible for those quality evaluations.

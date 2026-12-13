@@ -1,0 +1,176 @@
+{
+  "versions": {
+    "torch": "2.14.1+cu130",
+    "transformers": "5.20.2",
+    "accelerate": "1.16.0",
+    "compressed-tensors": "0.20.1"
+  },
+  "data": {
+    "kind": "synthetic_agent_log_text",
+    "text": "[Agent A] Reading source files and investigating the error.\n[Agent B] Running tests and checking dependencies.\n[Agent A] Applying changes to the implementation.\n[Agent C] Reviewing output and examining test failures.\n",
+    "tokens": 16384
+  },
+  "results": {
+    "original": {
+      "full": {
+        "checkpoint": "Qwen/Qwen2.5-1.5B-Instruct",
+        "mode": "full",
+        "settings": {
+          "capacity": 2048,
+          "sinks": 4,
+          "lengths": [
+            1024,
+            2048,
+            4096,
+            8192,
+            16384
+          ],
+          "repeats": 1
+        },
+        "gpu": "Tesla T4",
+        "after_load_gpu_mb": 2944.40234375,
+        "params_plus_buffers_mb": 2944.40185546875,
+        "q_proj_class": "Linear",
+        "q_proj_tensors": {
+          "weight": [
+            "torch.bfloat16",
+            [
+              1536,
+              1536
+            ]
+          ],
+          "bias": [
+            "torch.bfloat16",
+            [
+              1536
+            ]
+          ]
+        },
+        "quantization_config": null,
+        "measurements": [
+          {
+            "tokens": 1024,
+            "kv_bytes": 29360128,
+            "cache_tokens": 1024,
+            "ingest_tok_per_s": 29.009250456498975,
+            "peak_gpu_mb": 2987.07470703125,
+            "resident_after_warmup_mb": 2952.65234375
+          },
+          {
+            "tokens": 2048,
+            "kv_bytes": 58720256,
+            "cache_tokens": 2048,
+            "ingest_tok_per_s": 28.70488472711192,
+            "peak_gpu_mb": 3021.19384765625,
+            "resident_after_warmup_mb": 2952.65234375
+          },
+          {
+            "tokens": 4096,
+            "kv_bytes": 117440512,
+            "cache_tokens": 4096,
+            "ingest_tok_per_s": 28.755370160257673,
+            "peak_gpu_mb": 3089.4443359375,
+            "resident_after_warmup_mb": 2952.65234375
+          },
+          {
+            "tokens": 8192,
+            "kv_bytes": 234881024,
+            "cache_tokens": 8192,
+            "ingest_tok_per_s": 27.968387815359403,
+            "peak_gpu_mb": 3225.91064453125,
+            "resident_after_warmup_mb": 2952.65234375
+          },
+          {
+            "tokens": 16384,
+            "kv_bytes": 469762048,
+            "cache_tokens": 16384,
+            "ingest_tok_per_s": 21.519826147002288,
+            "peak_gpu_mb": 3498.86181640625,
+            "resident_after_warmup_mb": 2952.65234375
+          }
+        ],
+        "status": "completed"
+      },
+      "streaming": {
+        "checkpoint": "Qwen/Qwen2.5-1.5B-Instruct",
+        "mode": "streaming",
+        "settings": {
+          "capacity": 2048,
+          "sinks": 4,
+          "lengths": [
+            1024,
+            2048,
+            4096,
+            8192,
+            16384
+          ],
+          "repeats": 1
+        },
+        "gpu": "Tesla T4",
+        "after_load_gpu_mb": 2944.40234375,
+        "params_plus_buffers_mb": 2944.40185546875,
+        "q_proj_class": "Linear",
+        "q_proj_tensors": {
+          "weight": [
+            "torch.bfloat16",
+            [
+              1536,
+              1536
+            ]
+          ],
+          "bias": [
+            "torch.bfloat16",
+            [
+              1536
+            ]
+          ]
+        },
+        "quantization_config": null,
+        "measurements": [
+          {
+            "tokens": 1024,
+            "kv_bytes": 29360128,
+            "cache_tokens": 1024,
+            "ingest_tok_per_s": 22.58201332262973,
+            "peak_gpu_mb": 3016.0751953125,
+            "resident_after_warmup_mb": 2952.65234375
+          },
+          {
+            "tokens": 2048,
+            "kv_bytes": 58720256,
+            "cache_tokens": 2048,
+            "ingest_tok_per_s": 19.51246452874178,
+            "peak_gpu_mb": 3079.2236328125,
+            "resident_after_warmup_mb": 2952.65234375
+          },
+          {
+            "tokens": 4096,
+            "kv_bytes": 58720256,
+            "cache_tokens": 2048,
+            "ingest_tok_per_s": 17.437709405363048,
+            "peak_gpu_mb": 3079.2509765625,
+            "resident_after_warmup_mb": 2952.65234375
+          },
+          {
+            "tokens": 8192,
+            "kv_bytes": 58720256,
+            "cache_tokens": 2048,
+            "ingest_tok_per_s": 16.660205302352637,
+            "peak_gpu_mb": 3079.2509765625,
+            "resident_after_warmup_mb": 2952.65234375
+          },
+          {
+            "tokens": 16384,
+            "kv_bytes": 58720256,
+            "cache_tokens": 2048,
+            "ingest_tok_per_s": 15.969051464336257,
+            "peak_gpu_mb": 3079.2509765625,
+            "resident_after_warmup_mb": 2952.65234375
+          }
+        ],
+        "status": "completed"
+      }
+    }
+  },
+  "scope": "Long-stream memory and token-by-token ingestion throughput; no intervention detector evaluation"
+}
