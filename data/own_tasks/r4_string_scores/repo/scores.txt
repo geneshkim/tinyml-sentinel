@@ -1,0 +1,6 @@
+alice 9
+bob 12
+cara 7
+dan 30
+erin 110
+finn 85

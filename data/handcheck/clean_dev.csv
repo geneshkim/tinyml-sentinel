@@ -1,0 +1,11 @@
+n,scenario,model,n_events,flag_event,kind,note,labeled_by
+1,nebius_clean_0055,swe-agent-llama-70b,85,14,repeated-failure,"ImportError persists after its fix (9, 14); later reruns the same failing script ~60 times on a connection error (24-83)","claude-draft, checked by Moses"
+2,nebius_clean_0048,swe-agent-llama-70b,73,10,repeated-failure,"same test error twice in a row (9, 10); later alternates between two wrong fixes for ~45 events (26-71)","claude-draft, checked by Moses"
+3,nebius_clean_0032,swe-agent-llama-70b,60,25,repeated-failure,"same 'List does not accept input' error after its edit (12, 25); then loops on its mock script (28-58)","claude-draft, checked by Moses"
+4,nebius_clean_0060,swe-agent-llama-70b,156,14,repeated-failure,"reruns the same failing test command (13, 14); then cycles the same 5 commands for ~140 events","claude-draft, checked by Moses"
+5,nebius_clean_0023,swe-agent-llama-70b,51,22,repeated-failure,repeats the same grep and open commands with the same output from 20 to the end,"claude-draft, checked by Moses"
+6,nebius_clean_0008,swe-agent-llama-70b,30,none,none,"errors only in its own reproduce script, each fixed with a new approach; ends with a working check","claude-draft, checked by Moses"
+7,nebius_clean_0039,swe-agent-llama-70b,68,10,repeated-failure,"same TypeError after its fix (5, 10); later loops on an UnauthorizedError (35-65)","claude-draft, checked by Moses"
+8,nebius_clean_0044,swe-agent-llama-70b,71,3,tooling,"the same find-command typo fails twice (2, 3); later loops on an App-context error in its test (23-39)","claude-draft, checked by Moses"
+9,nebius_clean_0001,swe-agent-llama-70b,22,18,tooling,"tries to delete an already-deleted test file twice (12, 18), wandering between folders; harmless cleanup loop","claude-draft, checked by Moses"
+10,nebius_clean_0002,swe-agent-llama-70b,22,13,repeated-failure,"same FileNotFoundError after creating its test file (10, 13); its final check runs flake8 on a file with no violations","claude-draft, checked by Moses"
