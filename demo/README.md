@@ -1,6 +1,7 @@
 # Sentinel demo
 
-A page that plays agent streams and shows the product next to its cost:
+A page that plays agent streams and shows the product next to its cost. By default it replays logs that agents already produced, with the model's recorded verdicts: Sentinel is not connected to running agents yet.
+
 
 - **Board** (left): what a person would watch. Which agents need you, which may, what each of those last said, "Got it" to clear a flag.
 - **Performance** (right): what watching costs. Tokens read, the cache with and without streaming, the time of every probe.
@@ -33,7 +34,7 @@ The board shows the pipeline's newest probe, the stop check (`configs/stop_awq.j
 - **What.** The question quotes the end of that message and offers BLOCKED, REPORT or WORKING. The score is how much the model favours BLOCKED, averaged over both orders of the choices. No sentence is generated.
 - **Three tiers.** Above -1.0 the agent needs attention; between -1.7 and -1.0 it may need attention; below, the board stays quiet.
 
-There is no reason sentence in this format, so a flagged row shows what the agent said: the same lines the question quoted, with the score in small print. A flag means the agent has stopped and is waiting on a person: it stays up while that agent is silent and comes down in exactly three ways: the agent sends anything more (its closing finish line aside), a person sends it a message (a `[user]` line in the log or typed on the page), or you press "Got it". In a replay the box under the stream sends such a reply; it was not in the recorded run, so it is shown and takes the flag down but adds nothing to the measured token counts. Sentinel only watches; it does not block the agent. Clearing a flag is the demo's rule: the pipeline itself does not yet clear one.
+There is no reason sentence in this format, so a flagged row shows what the agent said: the same lines the question quoted, with the score in small print. A flag means the agent has stopped and is waiting on a person: it stays up while that agent is silent and comes down in exactly three ways: the agent sends anything more (its closing finish line aside), a person sends it a message (a `[user]` line in the log or typed on the page), or you press "Got it". In real use a person would reply in the agent's own window, and Sentinel would see the reply arrive in the agent's log. In a replay the box under the stream simulates that by adding the `[user]` line to the stream; it was not in the recorded run, so it is shown and takes the flag down but adds nothing to the measured token counts. Sentinel only watches; it does not block the agent. Clearing a flag is the demo's rule: the pipeline itself does not yet clear one.
 
 The keyword rules are the baseline. They have two states, flagged or not, and a rule flag stays until it is cleared.
 
@@ -63,7 +64,7 @@ The first two differ only in streaming, the last two only in quantization. The p
 
 **Probe time has one point for each stop.** The four runs stop three times each, so the chart has 12 bars, placed by tokens read and coloured by tier when they raised a flag. A probe is the question read twice, once for each order.
 
-**Limits.** The recording keeps its cache in 32-bit floats, as the model runs on a CPU, where the 4-bit weights are also unpacked. So "16-bit" and "4-bit" differ in the weights' values, not in memory or speed, and cache sizes are twice a GPU's 16-bit cache (the ratio between the two caches holds). None of the four runs comes near the model's 32,768-token context, so this board does not show a full context stopping. Four runs on one laptop show a trend, not a benchmark.
+**Limits.** Nothing here watches a running agent: the board is a replay of recorded logs, and connecting Sentinel to live agents is not built yet. The recording keeps its cache in 32-bit floats, as the model runs on a CPU, where the 4-bit weights are also unpacked. So "16-bit" and "4-bit" differ in the weights' values, not in memory or speed, and cache sizes are twice a GPU's 16-bit cache (the ratio between the two caches holds). None of the four runs comes near the model's 32,768-token context, so this board does not show a full context stopping. Four runs on one laptop show a trend, not a benchmark.
 
 ## Files
 

@@ -210,7 +210,7 @@ async function hoverAt(selector, fx, fy) {
 const total = await evaluate("state.total_tokens");
 const count = (n) => n.toLocaleString("en-US");
 const flagged = (agent) => `!!document.querySelector('.gotit[data-agent="${agent}"]')`;
-await caption("Four real agent runs, read by the 4-bit model, played back together.");
+await caption("Four recorded agent runs, played back. Sentinel is not connected to live agents yet.");
 await sleep(2000);
 await click("#go");
 await caption("Left: the product. Which agents need you, which may, and what each last said.");
@@ -223,7 +223,7 @@ if (await evaluate(flagged("A"))) {
   await sleep(2500);
   // Reply to A through the page's own reply box. The replay keeps playing.
   if (await evaluate(`${flagged("A")} && !document.getElementById("say-card").hidden && !document.getElementById("say-text").disabled`)) {
-    await caption("A person replies to Agent A.");
+    await caption("In the agent's own window, a person replies. Simulated here by adding the reply to its log.");
     await choose("#say-agent", "A");
     await click("#say-text");
     await type("Approved. Go ahead.");

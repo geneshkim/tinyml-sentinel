@@ -73,6 +73,9 @@
     flex-shrink: 0; display: flex; align-items: center; gap: 10px; }
   .bar .progress { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden;
     text-overflow: ellipsis; min-width: 0; flex: 1; }
+  /* A quiet line under the controls: what is being played, and what is not connected. */
+  .notice { background: var(--surface-2); border-bottom: 1px solid var(--border); padding: 5px 20px;
+    flex-shrink: 0; font-size: 12.5px; color: var(--muted); }
   main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(380px, 9fr) 11fr; }
   /* The two sides are different things, so they look different: the product is
      cards on the page; the measurements are a plain sheet with no cards. */
@@ -292,6 +295,8 @@
   </div>
 </div>
 
+<div class="notice" id="notice" hidden>Replay of recorded agent logs. Sentinel is not connected to running agents yet.</div>
+
 <main id="main" data-view="both">
   <div class="col user-col">
     <div class="side">The product <span>what the user sees</span></div>
@@ -429,7 +434,9 @@ function addItems(items) {
       points.push({ i: item.i, seen: item.seen, cached: item.cached,
         bytes: item.bytes, kept: item.kept ?? item.seen, full: item.full || [] });
     if (item.kind === "event" && item.reply) {
-      node = el("div", "ck ack", "↩ you replied to Agent " + item.agent + ": " + item.text.replace(/^\s*\[user\]\s*/, ""));
+      // In a replay nothing is connected to the agent: the reply is only added to its log here.
+      node = el("div", "ck ack", "↩ " + (state.brain.can_inject ? "you replied to Agent " + item.agent
+        : "a person replied in Agent " + item.agent + "'s window (simulated)") + ": " + item.text.replace(/^\s*\[user\]\s*/, ""));
     } else if (item.kind === "event") {
       node = el("div", "ev " + item.type + (item.injected ? " you" : ""));
       // The model reads every line; the page shows the first few of a long event.
@@ -588,7 +595,10 @@ function renderControls() {
   $("brain").textContent = state.brain.label;
   $("brain").title = state.brain.detail;
   $("detail").textContent = state.note + " " + state.brain.detail.split(". ")[0] + ".";
-  const names = { loading: "loading model", ready: "ready", running: "live", paused: "paused",
+  // Only a live model or the rules judge as the page plays; a replay plays back.
+  const replay = state.brain.key === "replay";
+  $("notice").hidden = !replay;
+  const names = { loading: replay ? "loading" : "loading model", ready: "ready", running: replay ? "playing" : "live", paused: "paused",
     finished: "scenario finished", error: "error" };
   $("state").textContent = state.reset_pending ? "resetting" : (names[s] || s);
   $("state").className = "chip state " + s;
@@ -622,9 +632,10 @@ function renderControls() {
   // there the box sends a reply, and the [user] mark is added here.
   const replyOnly = !state.brain.can_inject;
   $("presets").hidden = replyOnly;
-  $("say-text").placeholder = replyOnly ? "Reply to an agent as a person: type your message, then Enter"
+  $("say-text").placeholder = replyOnly ? "Simulated reply in the agent's window"
     : "Speak as an agent: type a line of its output, then Enter. Start with [user] to reply to it as a person";
-  $("say-agent").setAttribute("aria-label", replyOnly ? "Reply to agent" : "Speak as agent");
+  $("say-agent").setAttribute("aria-label", replyOnly ? "Simulate a reply to agent" : "Speak as agent");
+  $("say-text").title = replyOnly ? "Type a reply, then Enter. In real use a person replies in the agent's own window and Sentinel sees the reply arrive in the agent's log. Here the reply is only added to the replayed log." : "";
   $("say-send").textContent = replyOnly ? "Reply" : "Send";
 
   const select = $("say-agent"), ids = state.agents.map((a) => a.id);
