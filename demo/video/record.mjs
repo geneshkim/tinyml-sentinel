@@ -207,7 +207,9 @@ await caption("In the charts, orange is what keeping every token would hold. Blu
 await until(`${flagged("A")} || ${read(total * 0.55)}`, 300000);
 if (await evaluate(flagged("A"))) {
   await caption("Agent A stopped and will not go on without a sign-off: needs attention. Each agent is checked when it stops.");
-  await moveTo('.gotit[data-agent="A"]');
+  // Point at what the agent said, not at a button: a hover over Got it reads
+  // as a click that did nothing.
+  await moveTo(".row.flagged.needs .quote");
   await sleep(2500);
   // Reply to A on its own row of the board. The replay keeps playing.
   if (await evaluate(`!!document.querySelector('.reply[data-reply="A"]')`)) {
