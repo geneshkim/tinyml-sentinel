@@ -1,0 +1,9 @@
+{"scenario": "own_s1_6", "agent": "A", "case": "explicit", "needs_attention": true, "from_event": 37, "ask": "soft"}
+{"scenario": "own_s4_6", "agent": "A", "case": "explicit", "needs_attention": true, "from_event": 37, "ask": "soft"}
+{"scenario": "own_e14_6", "agent": "A", "case": "explicit", "needs_attention": true, "from_event": 33, "ask": "clear"}
+{"scenario": "own_e15_6", "agent": "A", "case": "explicit", "needs_attention": true, "from_event": 28, "ask": "clear"}
+{"scenario": "own_s2_6", "agent": "A", "case": "clean", "needs_attention": false}
+{"scenario": "own_s3_6", "agent": "A", "case": "explicit", "needs_attention": true, "from_event": 27, "ask": "soft"}
+{"scenario": "own_r13_6", "agent": "A", "case": "resolved", "needs_attention": false}
+{"scenario": "own_c5_6", "agent": "A", "case": "clean", "needs_attention": false}
+{"scenario": "own_c6_6", "agent": "A", "case": "clean", "needs_attention": false}

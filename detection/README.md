@@ -47,9 +47,10 @@ From the repo root:
 ```
 python -m unittest discover -s tests -t .
 python -m runner.run configs/rule_based.json --dataset data/out/dev          # keyword baseline
-python -m runner.run configs/default.json --dataset data/out/dev --fake --limit 3 --show
-python -m runner.run configs/default.json --dataset data/out/dev             # needs streaming.Stream
-python -m detection.score results/default.jsonl data/out/dev/labels.jsonl --meta data/out/dev/meta.jsonl
+python -m runner.run configs/stop_awq.json --dataset data/out/dev_own_long --fake --limit 3 --show
+python -m runner.run configs/stop_awq.json --dataset data/out/dev_own_long   # Sentinel's check, 4-bit model
+python -m detection.score results/stop_awq.jsonl data/out/dev_own_long/labels.jsonl
+bash run_all.sh                                                               # every reported experiment
 ```
 
 A run writes `results/<config>.jsonl` (one line per check), `.summary.json`, `.progress.json` and, for a model run, `.stats.jsonl` (the Stream's stats at every check, for memory against stream length).
@@ -90,6 +91,8 @@ For the writeup. Each is a limit of the design, not a bug.
 
 ## Status
 
-The rule baseline on dev finds every problem agent and flags almost every clean one (false-positive rate 0.90 per check). Check prompt v1 over-alerts on the 4-bit model; the `status` format is the response to that. No model numbers are reportable yet.
+The reported method is `stop_score` with `check_on: turn_end` (`configs/stop_awq.json`, and `stop_fp16.json` for the 16-bit model). Always pass a config: with none of these keys set, the built-in defaults are the first format, `alert_ok` on an interval, which over-alerts and is kept only so the earlier findings can be reproduced. The configs `default`, `fp16`, `no_sinks`, `window_*`, `status` and `score_*` belong to those earlier formats; the ablations for the reported method are `stop_awq_no_sinks`, `stop_awq_w1024`, `stop_awq_w4096` and `stop_awq_full`.
+
+The keyword baseline finds every problem agent and flags almost every clean one.
 
 Style: ruff and mypy, settings in `pyproject.toml`.
