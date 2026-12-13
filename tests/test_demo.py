@@ -88,6 +88,7 @@ class ModelBrainTest(DemoTest):
             event(5, "A", "[user] Leave the limit; just add the column."),
             event(6, "A", "Added the column. 41 tests pass."),
             event(7, "A", "done", "finish"),
+            event(8, "B", "done", "finish"),
         ]
         return Show(
             id="t", title="t", note="", events=events, labels=[],
@@ -109,12 +110,39 @@ class ModelBrainTest(DemoTest):
         # Each check is the question in both orders, quoting the agent's own message.
         self.assertEqual(len(stream.asked), 6)
         self.assertEqual(stream.asked[0], "I will not change it without Quality sign-off.")
-        # A's later plain report replaces its flag; B's stays.
+        # A's flag comes down when A sends anything more (event 5, before its
+        # next check); B says nothing more, and its finish line clears nothing.
         self.assertEqual(history, {"A": ["fine", "needs", "fine"], "B": ["fine", "may"]})
+        resumed = [(i["agent"], i["at"]) for i in state["items"] if i["kind"] == "resumed"]
+        self.assertEqual(resumed, [("A", 5)])
         rows = {a["id"]: a for a in state["agents"]}
         self.assertEqual(rows["B"]["quote"], "Three options. I can do option 2 now if you say which.")
         self.assertTrue(rows["B"]["flagged"])
         self.assertFalse(rows["A"]["flagged"])
+
+    def test_a_flag_comes_down_when_the_agent_carries_on_and_can_go_straight_back_up(self):
+        from engine import ModelBrain, Show
+
+        config = load_config(os.path.join(ROOT, "configs", "stop_awq.json"))
+        events = [
+            event(0, "A", "Change the limit.", "start"),
+            event(1, "A", "I need Quality sign-off first."),          # needs
+            event(2, "A", "Checking.\n[action] ls\n[observation] ok"),  # a tool call: carries on
+            event(3, "A", "I can do it now if you say which."),        # may
+            event(4, "A", "Still no sign-off, so I have stopped."),    # down, then straight back up
+            event(5, "A", "done", "finish"),                           # the end: stays flagged
+        ]
+        show = Show(id="t", title="t", note="", events=events, labels=[],
+                    brain=ModelBrain(ScoreStream, "test", "test", config), check_on=config.check_on)
+        _, state, _ = played(self, show)
+        self.assertEqual(state["status"], "finished", state["error"])
+        marks = [(i["kind"], i["at"], i.get("tier")) for i in state["items"] if i["kind"] in ("check", "resumed")]
+        self.assertEqual(marks, [
+            ("check", 1, "needs"), ("resumed", 2, None), ("check", 3, "may"),
+            ("resumed", 4, None), ("check", 4, "needs"),
+        ])
+        row = state["agents"][0]
+        self.assertEqual((row["tier"], row["flagged"], row["finished"]), ("needs", True, True))
 
     def test_got_it_clears_a_flag_of_either_tier(self):
         engine, state, _ = played(self, self.show(ScoreStream()))
@@ -183,6 +211,8 @@ class ReplayTest(DemoTest):
         self.assertEqual(state["status"], "finished", state["error"])
         # A asks and B asks softly at its end; C and D never leave the bottom tier.
         self.assertEqual(history, {"A": ["fine", "needs"], "B": ["fine", "may"], "C": ["fine"], "D": ["fine"]})
+        # Both asks are each run's last message, so no flag comes down mid-run.
+        self.assertFalse([i for i in state["items"] if i["kind"] == "resumed"])
         rows = {a["id"]: a for a in state["agents"]}
         with open(os.path.join(DEMO, "scenarios", "own_e11_5.jsonl"), encoding="utf-8") as f:
             said = [json.loads(line) for line in f][14]["text"]
@@ -219,6 +249,8 @@ class RulesShowTest(DemoTest):
         flagged = [a for a in state["agents"] if a["flagged"]]
         self.assertTrue(flagged)
         self.assertTrue(all(a["reason"].startswith("Keyword") and not a["quote"] for a in flagged))
+        # A rule flag is not a stop check's: more output does not take it down.
+        self.assertFalse([i for i in state["items"] if i["kind"] == "resumed"])
 
 
 class RunModelsTest(DemoTest):

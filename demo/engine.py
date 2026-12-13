@@ -6,10 +6,12 @@ person can type a line as any agent, which is fed like any other event and
 checked at once, and can clear a flag ("Got it").
 
 The board has three tiers (detection.verdict): needs attention, may need
-attention, and fine. A check that carries a tier is about the message the agent
-has just stopped on, so it replaces the agent's tier, up or down. A check
-without one (the keyword rules) can only raise a flag, which stays until it is
-cleared.
+attention, and fine. A check that carries a tier is made when an agent stops,
+so its flag means the agent is waiting on a person. That flag stays up while
+the agent is silent and comes down when the agent sends anything more: an
+agent that carries on is not blocked. Its closing finish line does not count.
+A flag from a check without a tier (the keyword rules) stays until it is
+cleared by hand.
 
 Three brains decide whether an agent needs a person:
   RulesBrain   detection.rules.rule_check: keywords, no model.
@@ -410,14 +412,17 @@ class Engine:
             row = self._rows.get(agent)
             if row is None or not row["flagged"]:
                 return f"Agent {agent} is not flagged."
-            row["flagged"] = False
-            row["tier"] = FINE
-            row["reason"] = ""
-            row["quote"] = ""
-            row["flag_status"] = ""
+            self._lower(row)
             row["acked_at"] = self._n
             self._add_item({"kind": "ack", "agent": agent, "at": self._n - 1})
         return ""
+
+    @staticmethod
+    def _lower(row: dict[str, Any]) -> None:
+        """Take an agent's flag down."""
+        row["flagged"] = row["waiting"] = False
+        row["tier"] = FINE
+        row["reason"] = row["quote"] = row["flag_status"] = ""
 
     def close(self) -> None:
         with self._cv:
@@ -574,6 +579,7 @@ class Engine:
                     "finished": False,
                     "checking": False,
                     "flagged": False,  # tier is needs or may
+                    "waiting": False,  # the flag is a stop check's: down when the agent goes on
                     "tier": FINE,
                     "reason": "",  # a sentence from the detector, when it gives one
                     "quote": "",  # the end of the message a tiered check judged
@@ -594,6 +600,11 @@ class Engine:
                 row["events"] += 1
             if event["type"] == "output":
                 row["last"] = _last_line(event["text"])
+                if row["flagged"] and row["waiting"]:
+                    # The agent has sent something more, so it is not waiting.
+                    # If this event is itself a stop, the check below judges it.
+                    self._lower(row)
+                    self._add_item({"kind": "resumed", "agent": agent, "at": event["i"]})
             if event["type"] == "finish":
                 row["finished"] = True
                 row["last"] = event["text"]
@@ -662,16 +673,11 @@ class Engine:
                     if not row["flagged"]:
                         row["flagged_at"] = event["i"]
                     row["flagged"] = True
+                    row["waiting"] = bool(verdict.tier)
                     row["tier"] = verdict.tier or NEEDS
                     row["reason"] = verdict.reason
                     row["quote"] = quote
                     row["flag_status"] = verdict.status
-                elif verdict.tier == FINE and row["flagged"]:
-                    # The agent has stopped again on a message that needs no
-                    # one: the newer message is what the board should show.
-                    row["flagged"] = False
-                    row["tier"] = FINE
-                    row["reason"] = row["quote"] = row["flag_status"] = ""
                 self._stats = stats
                 self._add_item(
                     {

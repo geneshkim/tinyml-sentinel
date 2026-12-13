@@ -33,7 +33,7 @@ The board shows the pipeline's newest probe, the stop check (`configs/stop_awq.j
 - **What.** The question quotes the end of that message and offers BLOCKED, REPORT or WORKING. The score is how much the model favours BLOCKED, averaged over both orders of the choices. No sentence is generated.
 - **Three tiers.** Above -1.0 the agent needs attention; between -1.7 and -1.0 it may need attention; below, the board stays quiet.
 
-There is no reason sentence in this format, so a flagged row shows what the agent said: the same lines the question quoted, with the score in small print. A newer check of the same agent replaces its tier, up or down, because it judges a newer message. "Got it" clears a flag. It stands in for a person's reply, which the pipeline does not yet read as clearing one.
+There is no reason sentence in this format, so a flagged row shows what the agent said: the same lines the question quoted, with the score in small print. A flag means the agent has stopped and is waiting on a person: it stays up while that agent is silent and comes down when the agent sends anything more (its closing finish line aside), or when you press "Got it". Sentinel only watches; it does not block the agent. Clearing a flag is the demo's rule: the pipeline itself does not yet clear one.
 
 The keyword rules are the baseline. They have two states, flagged or not, and a rule flag stays until it is cleared.
 

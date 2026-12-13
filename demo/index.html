@@ -453,6 +453,8 @@ function addItems(items) {
       } else {
         node = el("div", "ck", "✓ " + word + ": Agent " + item.agent + " " + (item.status ? item.status.toUpperCase() : "OK") + (state.brain.key !== "rules" ? reason : "") + took);
       }
+    } else if (item.kind === "resumed") {
+      node = el("div", "ck ack", "● Agent " + item.agent + " carried on: its flag is down");
     } else if (item.kind === "ack") {
       node = el("div", "ck ack", "● you cleared Agent " + item.agent + "'s flag");
     }
@@ -529,7 +531,8 @@ function renderBoard() {
         : "Needs attention" + (agent.flag_status && !scored ? ": " + agent.flag_status : "")));
       const button = el("button", "gotit", "Got it");
       button.dataset.agent = agent.id;
-      button.title = "Clear this flag: you have seen it";
+      button.title = agent.waiting ? "Clear this flag: you have seen it. It also clears when the agent sends anything more"
+        : "Clear this flag: you have seen it";
       side.append(button);
     } else if (agent.finished) {
       side.append(el("span", "tag done", "done"));
@@ -568,7 +571,9 @@ function renderBoard() {
     entry("needs", "Needs attention");
     entry("fine", "Quiet");
   }
-  entry("", byStops() ? "Checked when an agent stops" : "Checked every " + state.check_every + " events");
+  entry("", byStops() ? "Checked when an agent stops. A flag stays up until the agent sends anything more, or you clear it"
+    : "Checked every " + state.check_every + " events");
+  key.title = byStops() ? "A flag means the agent has stopped and is waiting on a person. Sentinel only watches: it does not block the agent." : "";
 }
 
 function renderControls() {
