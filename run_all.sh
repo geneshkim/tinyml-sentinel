@@ -7,7 +7,8 @@
 #   bash run_all.sh --quant    # also reproduce the quantization table (needs an NVIDIA GPU)
 #
 # Results go to results/report/<set>/<config>.jsonl, scores beside them as
-# <config>.score.json. A run that is interrupted resumes where it stopped.
+# <config>.score.json, and the report's tables to results/report/tables.md.
+# A run that is interrupted resumes where it stopped.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -60,19 +61,6 @@ if [[ "$QUANT" == 1 ]]; then
   bash quantization/run_quantization.sh
 fi
 
-echo "== summary (per agent)"
-"$PY" - "$OUT" <<'PYEOF'
-import glob, json, os, sys
-out = sys.argv[1]
-print(f"{'set':14} {'config':20} {'case':9} {'recall':>7} {'false alarms':>13}")
-for path in sorted(glob.glob(f"{out}/*/*.score.json")):
-    score = json.load(open(path))
-    name, cfg = path.split(os.sep)[-2], os.path.basename(path)[: -len(".score.json")]
-    for case, row in score.get("by_case", {}).items():
-        recall, fpr = row.get("recall"), row.get("false_positive_rate_per_agent")
-        if recall is None and fpr is None:
-            continue
-        fmt = lambda v: "-" if v is None else f"{v:.2f}"
-        print(f"{name:14} {cfg:20} {case:9} {fmt(recall):>7} {fmt(fpr):>13}")
-PYEOF
-echo "Done. Per-run results and scores are in $OUT/"
+echo "== tables"
+"$PY" -m detection.report "$OUT"
+echo "Done. Tables are in $OUT/tables.md; per-run results and scores are beside them."
