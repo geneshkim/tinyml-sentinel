@@ -140,26 +140,14 @@ async function click(selector) {
   // click here, so the click is made on the element itself.
   await evaluate(`(() => {
     const node = document.querySelector(${JSON.stringify(selector)});
-    if (node.matches("input[type=text], input:not([type])")) node.focus();
+    if (node.matches("input[type=text], input:not([type])")) node.focus({ preventScroll: true });
     node.click();
   })()`);
   await sleep(350);
 }
 
-// Pick an option of a select. Headless Chrome draws no option list, so the
-// value is set on the element and the page hears the usual change event.
-async function choose(selector, value) {
-  await moveTo(selector);
-  await evaluate(`(() => {
-    const node = document.querySelector(${JSON.stringify(selector)});
-    node.value = ${JSON.stringify(value)};
-    node.dispatchEvent(new Event("change", { bubbles: true }));
-  })()`);
-  await sleep(350);
-}
-
 // Enter in the form's text field: the form's own submit, as the key would make.
-const submit = (selector) => evaluate(`document.querySelector(${JSON.stringify(selector)}).requestSubmit()`);
+const submit = (selector) => evaluate(`document.querySelector(${JSON.stringify(selector)})?.requestSubmit()`);
 
 async function type(text) {
   for (const char of text) {
@@ -213,22 +201,22 @@ const flagged = (agent) => `!!document.querySelector('.gotit[data-agent="${agent
 await caption("Four recorded agent runs, played back. Sentinel is not connected to live agents yet.");
 await sleep(2000);
 await click("#go");
-await caption("Left: the product. Which agents need you, which may, and what each last said.");
+await caption("Left: the product, the only thing a person watches. Right: under the hood, what Sentinel reads and what that costs.");
 await until(read(total * 0.15), 300000);
-await caption("Right: measurements. Orange is what keeping every token would hold. Blue is Sentinel.");
+await caption("In the charts, orange is what keeping every token would hold. Blue is Sentinel.");
 await until(`${flagged("A")} || ${read(total * 0.55)}`, 300000);
 if (await evaluate(flagged("A"))) {
   await caption("Agent A stopped and will not go on without a sign-off: needs attention. Each agent is checked when it stops.");
   await moveTo('.gotit[data-agent="A"]');
   await sleep(2500);
-  // Reply to A through the page's own reply box. The replay keeps playing.
-  if (await evaluate(`${flagged("A")} && !document.getElementById("say-card").hidden && !document.getElementById("say-text").disabled`)) {
+  // Reply to A on its own row of the board. The replay keeps playing.
+  if (await evaluate(`!!document.querySelector('.reply[data-reply="A"]')`)) {
     await caption("In the agent's own window, a person replies. Simulated here by adding the reply to its log.");
-    await choose("#say-agent", "A");
-    await click("#say-text");
+    await click('.reply[data-reply="A"]');
+    await until(`document.activeElement === document.querySelector("#row-reply input")`, 5000).catch(() => {});
     await type("Approved. Go ahead.");
     await sleep(400);
-    await submit("#say");
+    await submit("#row-reply");
     await until(`!${flagged("A")}`, 10000).catch(() => {});
     if (!(await evaluate(flagged("A")))) {
       await caption("The flag comes down: a reply means someone is on it. So does the agent carrying on by itself.");
@@ -260,6 +248,9 @@ await caption("");
 await sleep(400);
 // -----------------------------------------------------------------------------
 
+// Nothing in the take should have scrolled the page or either column.
+const scrolled = await evaluate(`window.scrollY + [...document.querySelectorAll(".col")].reduce((sum, col) => sum + col.scrollTop, 0)`);
+if (scrolled) console.warn(`Warning: the page was scrolled by ${scrolled}px during the take.`);
 recording = false;
 await capture;
 writeFileSync(join(out, "manifest.json"),
