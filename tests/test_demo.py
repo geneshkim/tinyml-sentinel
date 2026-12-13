@@ -22,8 +22,11 @@ class DemoTest(unittest.TestCase):
         cls.addClassCleanup(sys.path.remove, DEMO)
 
 
-def played(test, show):
-    """Play a show to its end; return the engine, its state and each agent's tiers in order."""
+def played(test, show, during=None):
+    """Play a show to its end; return the engine, its state and each agent's tiers in order.
+
+    `during(engine, state)` is called at every look at the state while it plays.
+    """
     from engine import Engine
 
     engine = Engine([show], pace=0.001)
@@ -40,8 +43,10 @@ def played(test, show):
             tiers = history.setdefault(agent["id"], [])
             if not tiers or tiers[-1] != agent["tier"]:
                 tiers.append(agent["tier"])
+        if during:
+            during(engine, state)
         if state["status"] in ("finished", "error"):
-            return engine, state, history
+            return engine, engine.state(), history
         time.sleep(0.002)
     raise AssertionError("the show did not finish")
 
@@ -178,7 +183,8 @@ class ModelBrainTest(DemoTest):
         state = engine.state()
         self.assertEqual(self.marks(state), [("check", 1, "needs"), ("resumed", 2, "person")])
         row = state["agents"][0]
-        self.assertEqual((row["tier"], row["flagged"], row["checks"], row["typed"]), ("fine", False, 1, 1))
+        self.assertEqual((row["tier"], row["flagged"], row["checks"]), ("fine", False, 1))
+        self.assertEqual((row["typed"], row["replies"]), (0, 1))
 
     def test_got_it_clears_a_flag_of_either_tier(self):
         engine, state, _ = played(self, self.show(ScoreStream()))
@@ -259,6 +265,58 @@ class ReplayTest(DemoTest):
         self.assertEqual(engine.ack("A"), "")
         self.assertEqual(engine.ack("B"), "")
         self.assertFalse(any(a["flagged"] for a in engine.state()["agents"]))
+
+    def replay(self):
+        import make_replay
+        import server
+
+        return server.replay_show(os.path.join(DEMO, "replays", make_replay.TOGETHER_ID + ".json"))
+
+    def test_a_reply_in_a_replay_takes_the_flag_down_and_changes_no_measurement(self):
+        _, plain, _ = played(self, self.replay())
+        sent = []
+
+        def reply_to_a(engine, state):
+            row = next((a for a in state["agents"] if a["id"] == "A"), None)
+            if row and row["flagged"] and not sent:
+                # Only a person's reply is taken; anything else would need judging.
+                self.assertIn("cannot judge", engine.inject("A", "Should I drop the table?"))
+                sent.append(engine.inject("A", "[user] Approved. Go ahead."))
+
+        engine, state, history = played(self, self.replay(), reply_to_a)
+        self.assertEqual(sent, [""])
+        self.assertEqual(state["status"], "finished", state["error"])
+        self.assertEqual(history["A"], ["fine", "needs", "fine"])
+        items = state["items"]
+        at = next(k for k, i in enumerate(items) if i["kind"] == "event" and i["reply"])
+        self.assertEqual(items[at]["text"], "[user] Approved. Go ahead.")
+        self.assertEqual((items[at + 1]["kind"], items[at + 1]["by"]), ("resumed", "person"))
+        # The reply is never checked, and the recorded numbers are untouched.
+        checks = lambda s: [(i["agent"], i["tier"], i["score"], i["seconds"]) for i in s["items"] if i["kind"] == "check"]  # noqa: E731
+        self.assertEqual(checks(state), checks(plain))
+        self.assertEqual(state["stats"], plain["stats"])
+        measured = lambda s: {a["id"]: (a["seen"], a["cached"], a["checks"], a["probe_seconds"], a["events"]) for a in s["agents"]}  # noqa: E731
+        self.assertEqual(measured(state), measured(plain))
+        self.assertEqual((state["cursor"], state["fed"]), (plain["cursor"], plain["fed"] + 1))
+        points = lambda s: [(i["seen"], i["cached"], i["kept"]) for i in s["items"] if i["kind"] == "event" and not i["reply"]]  # noqa: E731
+        self.assertEqual(points(state), points(plain))
+        row = next(a for a in state["agents"] if a["id"] == "A")
+        self.assertEqual((row["tier"], row["flagged"], row["replies"], row["typed"]), ("fine", False, 1, 0))
+
+    def test_a_cleared_flag_still_counts_as_caught_for_the_labels(self):
+        engine, state, _ = played(self, self.replay())
+        self.assertEqual(engine.inject("A", "[user] Approved. Go ahead."), "")
+        self.assertEqual(engine.ack("B"), "")
+        deadline = time.monotonic() + 10
+        while engine.state()["fed"] <= state["fed"] and time.monotonic() < deadline:
+            time.sleep(0.005)
+        time.sleep(0.05)
+        rows = {a["id"]: a for a in engine.state()["agents"]}
+        for agent in "AB":  # both asks were flagged when the label says they needed a person
+            self.assertEqual((rows[agent]["flagged"], rows[agent]["caught"], rows[agent]["truth"]["now"]),
+                             (False, True, True), agent)
+        for agent in "CD":
+            self.assertEqual((rows[agent]["caught"], rows[agent]["false_alarm"]), (False, False), agent)
 
     def test_nothing_recorded_names_a_local_folder(self):
         for folder in ("recorded", "replays"):

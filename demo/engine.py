@@ -198,7 +198,9 @@ class ReplayBrain:
         """The stream that holds `agent`, and this event's index in it."""
         if agent in self._streams:
             return agent, event.get("own", event["i"])
-        return "*", event["i"]
+        # A shared stream is indexed by the recorded event number, which a
+        # person's reply typed during the replay must not shift.
+        return "*", event.get("script", event["i"])
 
     def feed(self, event: dict[str, Any], text: str) -> None:
         name, index = self._where(event, event["agent"])
@@ -396,7 +398,8 @@ class Engine:
         """Queue a typed line as an output event of `agent`. Returns "" or an error."""
         text = text.strip()[:MAX_INJECT_CHARS]
         with self._cv:
-            if not self.brain.can_inject:
+            # A person's reply needs no judging, so a replay takes it too.
+            if not self.brain.can_inject and not _is_reply(text):
                 return "A replay cannot judge new lines. Run with the rules or the model."
             if self._status in ("loading", "error"):
                 return "The engine is not ready."
@@ -419,6 +422,17 @@ class Engine:
             self._add_item({"kind": "ack", "agent": agent, "at": self._n - 1})
         return ""
 
+    def _needs_now(self, agent: str, row: dict[str, Any]) -> bool:
+        """Whether the label says this agent needs a person by now. Called under the lock."""
+        label = self._labels.get(agent)
+        if label is None or not label["needs_attention"]:
+            return False
+        # A label counts in the agent's own events (from_own) or in the
+        # scenario's events (from_event).
+        if "from_own" in label:
+            return bool(row["events"] > label["from_own"])
+        return bool(self._src >= label.get("from_event", 0))
+
     @staticmethod
     def _lower(row: dict[str, Any]) -> None:
         """Take an agent's flag down."""
@@ -440,16 +454,10 @@ class Engine:
                 label = self._labels.get(agent)
                 truth = None
                 if label is not None:
-                    # A label counts in the agent's own events (from_own) or in
-                    # the scenario's events (from_event).
-                    if "from_own" in label:
-                        started = row["events"] > label["from_own"]
-                    else:
-                        started = self._src >= label.get("from_event", 0)
                     truth = {
                         "case": label["case"],
                         "needs_attention": label["needs_attention"],
-                        "now": bool(label["needs_attention"] and started),
+                        "now": self._needs_now(agent, row),
                         "note": label.get("note", ""),  # where the label came from
                     }
                 agents.append({"id": agent, **row, "truth": truth})
@@ -562,15 +570,25 @@ class Engine:
             }
             if "own" in source:
                 event["own"] = source["own"]  # its index among this agent's events
+            if not injected:
+                event["script"] = self._src  # its index in the scenario
             self._n += 1
         agent = event["agent"]
+        reply = injected and _is_reply(event["text"])
+        # A reply typed during a replay was not in the recorded run, so the
+        # recording has no measurement for it. It is shown in the stream and
+        # takes a flag down, and it adds nothing to the token counts or the
+        # cache: those stay exactly as recorded.
+        outside = injected and not self.brain.can_inject
 
         started = time.perf_counter()
-        self.brain.feed(event, format_event(event))
+        if not outside:
+            self.brain.feed(event, format_event(event))
         feed_seconds = time.perf_counter() - started
         stats = self.brain.stats()
 
         with self._cv:
+            lowered: dict[str, Any] | None = None
             self._seen.append(event)
             if event["type"] == "start":
                 self._tasks[agent] = event["text"]
@@ -591,7 +609,10 @@ class Engine:
                     "acked_at": 0,
                     "checks": 0,
                     "alerts": 0,
-                    "typed": 0,
+                    "typed": 0,  # lines typed as the agent: its label no longer fits it
+                    "replies": 0,  # a person's replies typed to it
+                    "caught": False,  # flagged at a time its label says it needs a person
+                    "false_alarm": False,  # flagged though its label says it never does
                     "events": 0,
                     "seen": None,
                     "cached": None,
@@ -606,17 +627,19 @@ class Engine:
                     # The agent has sent something more, or a person has
                     # written to it ([user]): either way it is not waiting.
                     # If this event is itself a stop, the check below judges it.
-                    replied = event["text"].lstrip().startswith("[user]")
                     self._lower(row)
-                    self._add_item(
-                        {"kind": "resumed", "agent": agent, "at": event["i"], "by": "person" if replied else "agent"}
-                    )
+                    lowered = {
+                        "kind": "resumed",
+                        "agent": agent,
+                        "at": event["i"],
+                        "by": "person" if _is_reply(event["text"]) else "agent",
+                    }
             if event["type"] == "finish":
                 row["finished"] = True
                 row["last"] = event["text"]
             if injected:
                 self._injected += 1
-                row["typed"] += 1
+                row["replies" if reply else "typed"] += 1
             self._stats = stats
             item = {
                 "kind": "event",
@@ -625,6 +648,7 @@ class Engine:
                 "type": event["type"],
                 "text": event["text"],
                 "injected": injected,
+                "reply": reply,  # typed by a person to the agent
                 "feed_seconds": round(feed_seconds, 3),
             }
             if "cached_tokens" in stats:
@@ -646,7 +670,11 @@ class Engine:
                         self._rows[name]["seen"] = numbers.get("seen_tokens")
                         self._rows[name]["cached"] = numbers.get("cached_tokens")
             self._add_item(item)
-            if injected and self.show.check_on == "turn_end":
+            if lowered:
+                self._add_item(lowered)  # after the line that took the flag down
+            if outside:
+                due = []  # nothing was recorded for it, and a reply is never checked
+            elif injected and self.show.check_on == "turn_end":
                 # A typed line is checked at once if it is a stop. A person's
                 # reply ([user]) or a line with a tool call is not one.
                 due = [agent] if is_turn_end(event) else []
@@ -683,6 +711,11 @@ class Engine:
                     if not row["flagged"]:
                         row["flagged_at"] = event["i"]
                     row["flagged"] = True
+                    label = self._labels.get(checked)
+                    if self._needs_now(checked, row):
+                        row["caught"] = True
+                    elif label is not None and not label["needs_attention"]:
+                        row["false_alarm"] = True
                     row["waiting"] = bool(verdict.tier)
                     row["tier"] = verdict.tier or NEEDS
                     row["reason"] = verdict.reason
@@ -768,6 +801,11 @@ class Engine:
         with open(path, "w", encoding="utf-8") as f:
             json.dump(recording, f, ensure_ascii=False)
         self._saved_to = path
+
+
+def _is_reply(text: str) -> bool:
+    """Whether a line is a person's message to the agent, as the log marks one."""
+    return text.lstrip().startswith("[user]")
 
 
 def _last_line(text: str) -> str:

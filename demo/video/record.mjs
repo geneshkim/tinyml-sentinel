@@ -146,6 +146,21 @@ async function click(selector) {
   await sleep(350);
 }
 
+// Pick an option of a select. Headless Chrome draws no option list, so the
+// value is set on the element and the page hears the usual change event.
+async function choose(selector, value) {
+  await moveTo(selector);
+  await evaluate(`(() => {
+    const node = document.querySelector(${JSON.stringify(selector)});
+    node.value = ${JSON.stringify(value)};
+    node.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  await sleep(350);
+}
+
+// Enter in the form's text field: the form's own submit, as the key would make.
+const submit = (selector) => evaluate(`document.querySelector(${JSON.stringify(selector)}).requestSubmit()`);
+
 async function type(text) {
   for (const char of text) {
     await send("Input.insertText", { text: char });
@@ -191,7 +206,7 @@ async function hoverAt(selector, fx, fy) {
 
 // ---- the take ---------------------------------------------------------------
 // The server opens on its first show: four recorded runs on one board. Start the
-// server with --pace 0.3 so the whole take comes in at about 45 seconds.
+// server with --pace 0.3 so the whole take comes in at about 60 seconds.
 const total = await evaluate("state.total_tokens");
 const count = (n) => n.toLocaleString("en-US");
 const flagged = (agent) => `!!document.querySelector('.gotit[data-agent="${agent}"]')`;
@@ -205,12 +220,36 @@ await until(`${flagged("A")} || ${read(total * 0.55)}`, 300000);
 if (await evaluate(flagged("A"))) {
   await caption("Agent A stopped and will not go on without a sign-off: needs attention. Each agent is checked when it stops.");
   await moveTo('.gotit[data-agent="A"]');
+  await sleep(2500);
+  // Reply to A through the page's own reply box. The replay keeps playing.
+  if (await evaluate(`${flagged("A")} && !document.getElementById("say-card").hidden && !document.getElementById("say-text").disabled`)) {
+    await caption("A person replies to Agent A.");
+    await choose("#say-agent", "A");
+    await click("#say-text");
+    await type("Approved. Go ahead.");
+    await sleep(400);
+    await submit("#say");
+    await until(`!${flagged("A")}`, 10000).catch(() => {});
+    if (!(await evaluate(flagged("A")))) {
+      await caption("The flag comes down: a reply means someone is on it. So does the agent carrying on by itself.");
+      await sleep(3200);
+    }
+  }
 }
 await until(status("scenario finished"), 300000);
 if (await evaluate(flagged("B"))) {
   await caption("Agent B ends on a softer ask: may need attention. C and D reported and were left alone.");
+  await moveTo('.gotit[data-agent="B"]');
+  await sleep(2500);
+  if (await evaluate(flagged("B"))) {
+    await caption("Got it clears a flag by hand.");
+    await click('.gotit[data-agent="B"]');
+    await until(`!${flagged("B")}`, 10000).catch(() => {});
+    await sleep(1800);
+  }
+} else {
+  await sleep(1800);
 }
-await sleep(1800);
 await caption(LABELS_CAPTION);
 await click("#key");
 await sleep(3000);

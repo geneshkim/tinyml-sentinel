@@ -312,7 +312,7 @@
         <select id="say-agent" aria-label="Speak as agent"></select>
         <input id="say-text" autocomplete="off" maxlength="2000"
           placeholder="Speak as an agent: type a line of its output, then Enter. Start with [user] to reply to it as a person">
-        <button class="btn" type="submit">Send</button>
+        <button class="btn" type="submit" id="say-send">Send</button>
       </form>
       <div class="presets" id="presets"></div>
       <div class="msg" id="msg"></div>
@@ -424,7 +424,13 @@ function addItems(items) {
   const word = state.brain.key === "rules" ? "rule check" : byStops() ? "stop check" : "probe";
   for (const item of items) {
     let node;
-    if (item.kind === "event") {
+    // A reply typed during a replay was not measured, so it adds no point to the charts.
+    if (item.kind === "event" && typeof item.cached === "number" && !(item.reply && !state.brain.can_inject))
+      points.push({ i: item.i, seen: item.seen, cached: item.cached,
+        bytes: item.bytes, kept: item.kept ?? item.seen, full: item.full || [] });
+    if (item.kind === "event" && item.reply) {
+      node = el("div", "ck ack", "↩ you replied to Agent " + item.agent + ": " + item.text.replace(/^\s*\[user\]\s*/, ""));
+    } else if (item.kind === "event") {
       node = el("div", "ev " + item.type + (item.injected ? " you" : ""));
       // The model reads every line; the page shows the first few of a long event.
       const lines = eventText(item).split("\n");
@@ -432,8 +438,6 @@ function addItems(items) {
       if (lines.length > MAX_LINES)
         text.append(el("span", "more", "\n… " + (lines.length - MAX_LINES) + " more lines"));
       node.append(el("span", "t " + colour(item.agent), "[" + item.agent + "]"), text);
-      if (typeof item.cached === "number") points.push({ i: item.i, seen: item.seen, cached: item.cached,
-        bytes: item.bytes, kept: item.kept ?? item.seen, full: item.full || [] });
     } else if (item.kind === "check") {
       const at = points.findLast((p) => p.i <= item.at);
       if (at) probes.push({ seen: at.seen, seconds: item.seconds, outcome: item.outcome, tier: tierOf(item),
@@ -468,12 +472,15 @@ function truthChip(agent) {
   if (!t) return null;
   const base = (t.note ? "draft label: " : "label: ") + t.case;
   const chip = (cls, text) => { const node = el("span", cls, base + text); node.title = t.note || ""; return node; };
+  // A flag that was raised and has since come down (a reply, Got it, or the
+  // agent carrying on) is still judged by what it was when it went up.
   if (agent.typed) return chip("truth", " · for the script, before you typed");
   if (agent.flagged && !t.needs_attention) return chip("truth bad", " · false alarm");
   if (agent.flagged && t.now) return chip("truth good", " · correct");
   if (agent.flagged) return chip("truth", " · flagged before the problem starts");
-  if (t.now && !agent.acked_at) return chip("truth bad", " · missed so far");
-  if (t.now) return chip("truth", " · you cleared it");
+  if (t.now && agent.caught) return chip("truth good", " · correctly flagged, now cleared");
+  if (t.now) return chip("truth bad", " · missed so far");
+  if (agent.false_alarm) return chip("truth bad", " · false alarm, now cleared");
   return chip("truth", t.needs_attention ? " · problem not started yet" : " · correctly left alone");
 }
 
@@ -522,7 +529,7 @@ function renderBoard() {
       (detail || mid).append(el("div", "fine-print", agent.flagged
         ? "score " + signed(agent.score) + "  ·  " + lines
         : "stopped " + agent.checks + (agent.checks === 1 ? " time" : " times") + "  ·  last score " + signed(agent.score) +
-          (agent.acked_at ? "  ·  you cleared its flag" : "")));
+          (agent.acked_at ? "  ·  you cleared its flag" : "") + (agent.replies ? "  ·  you replied" : "")));
     }
     if ($("key").checked) { const chip = truthChip(agent); if (chip) (detail || mid).append(chip); }
     const side = el("div", "side");
@@ -611,7 +618,14 @@ function renderControls() {
     for (const show of state.shows) picker.append(new Option(show.title, show.id));
   }
   if (document.activeElement !== picker) picker.value = state.show;
-  $("say-card").hidden = !state.brain.can_inject;
+  // A replay cannot judge new output, but a person's reply needs no judging:
+  // there the box sends a reply, and the [user] mark is added here.
+  const replyOnly = !state.brain.can_inject;
+  $("presets").hidden = replyOnly;
+  $("say-text").placeholder = replyOnly ? "Reply to an agent as a person: type your message, then Enter"
+    : "Speak as an agent: type a line of its output, then Enter. Start with [user] to reply to it as a person";
+  $("say-agent").setAttribute("aria-label", replyOnly ? "Reply to agent" : "Speak as agent");
+  $("say-send").textContent = replyOnly ? "Reply" : "Send";
 
   const select = $("say-agent"), ids = state.agents.map((a) => a.id);
   if ([...select.options].map((o) => o.value).join() !== ids.join()) {
@@ -620,7 +634,7 @@ function renderControls() {
     for (const id of ids) select.append(new Option("Agent " + id, id));
     if (ids.includes(keep)) select.value = keep;
   }
-  const canSay = state.brain.can_inject && ids.length > 0;
+  const canSay = ids.length > 0;
   for (const node of $("say").elements) node.disabled = !canSay;
   for (const node of $("presets").children) node.disabled = !canSay;
   $("stream-note").textContent = state.brain.key === "rules"
@@ -965,7 +979,9 @@ $("rows").onclick = (event) => {
 };
 $("say").onsubmit = async (event) => {
   event.preventDefault();
-  if (await post("/api/inject", { agent: $("say-agent").value, text: $("say-text").value })) $("say-text").value = "";
+  const words = $("say-text").value.trim();
+  const text = state.brain.can_inject || !words ? words : "[user] " + words;
+  if (await post("/api/inject", { agent: $("say-agent").value, text })) $("say-text").value = "";
 };
 for (const text of PRESETS) {
   const button = el("button", "", text.split("\n").slice(-1)[0].slice(0, 44));
