@@ -219,7 +219,9 @@
   .gotit { background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
     padding: 3px 9px; font-size: 12.5px; font-weight: 600; }
   .gotit:hover { border-color: var(--text); }
-  /* A person's reply to a flagged agent: one line in its row, opened by Reply. */
+  .chip.answered { display: inline-block; margin-top: 6px; padding: 2px 9px; border-radius: 999px; font-size: 12px;
+    background: color-mix(in srgb, var(--accent, #2563eb) 12%, transparent); color: var(--accent, #2563eb); }
+  /* A person's reply to a flagged agent: one line in its row (no button opens it now). */
   .reply-line { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin-top: 8px; }
   .reply-line input { border: 1px solid var(--border); border-radius: 6px; padding: 4px 9px; min-width: 0;
     background: var(--surface); font-size: 13px; }
@@ -481,7 +483,7 @@ function addItems(items) {
         node = el("div", "ck", "✓ " + word + ": Agent " + item.agent + " " + (item.status ? item.status.toUpperCase() : "OK") + (state.brain.key !== "rules" ? reason : "") + took);
       }
     } else if (item.kind === "resumed") {
-      node = el("div", "ck ack", "● " + (item.by === "person" ? "a person replied to Agent " + item.agent : "Agent " + item.agent + " carried on") + ": its flag is down");
+      node = el("div", "ck ack", "● " + (item.by === "person" ? "a person replied in Agent " + item.agent + "'s own session" : "Agent " + item.agent + " carried on") + ": its flag is down");
     } else if (item.kind === "ack") {
       node = el("div", "ck ack", "● you cleared Agent " + item.agent + "'s flag");
     }
@@ -572,6 +574,8 @@ function renderBoard() {
         ? "score " + signed(agent.score) + "  ·  " + lines
         : "stopped " + agent.checks + (agent.checks === 1 ? " time" : " times") + "  ·  last score " + signed(agent.score) +
           (agent.acked_at ? "  ·  you cleared its flag" : "") + (agent.replies ? "  ·  you replied" : "")));
+      if (agent.answered && !agent.flagged)
+        (detail || mid).append(el("div", "chip answered", "↩ a person replied in Agent " + agent.id + "'s own session (in its log): flag cleared"));
     }
     if ($("key").checked) { const chip = truthChip(agent); if (chip) (detail || mid).append(chip); }
     const side = el("div", "side");
@@ -580,15 +584,9 @@ function renderBoard() {
         : "Needs attention" + (agent.flag_status && !scored ? ": " + agent.flag_status : "")));
       const button = el("button", "gotit", "Got it");
       button.dataset.agent = agent.id;
-      button.title = agent.waiting ? "Clear this flag: you have seen it. It also clears when the agent sends anything more or a person messages it"
+      button.title = agent.waiting ? "Clear this flag: you have seen it. It also clears when the agent sends anything more or a person replies to it in its own session"
         : "Clear this flag: you have seen it";
       side.append(button);
-      if (agent.waiting) {
-        const reply = el("button", "gotit reply", "Reply");
-        reply.dataset.reply = agent.id;
-        reply.title = "Simulate a person's reply in Agent " + agent.id + "'s own window: it is added to the agent's log, and the flag comes down";
-        side.append(reply);
-      }
     } else if (agent.finished) {
       side.append(el("span", "tag done", "done"));
     } else {

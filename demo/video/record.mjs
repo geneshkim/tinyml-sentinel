@@ -224,7 +224,7 @@ if (await evaluate(flagged("B"))) {
   await moveTo(".row.flagged .quote");
   await until(`!${flagged("B")}`, 60000).catch(() => {});
   if (!(await evaluate(flagged("B")))) {
-    await caption("The person answers B in its own session. The answer is in B's log, so the flag comes down by itself.");
+    await caption("The person answers B in B's own session. Sentinel sees the reply in B's log and takes the flag down.");
     await sleep(3600);
   }
 }

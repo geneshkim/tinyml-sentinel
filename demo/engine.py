@@ -611,6 +611,7 @@ class Engine:
                     "alerts": 0,
                     "typed": 0,  # lines typed as the agent: its label no longer fits it
                     "replies": 0,  # a person's replies typed to it
+                    "answered": False,  # its flag came down at a person's reply in its own log
                     "caught": False,  # flagged at a time its label says it needs a person
                     "false_alarm": False,  # flagged though its label says it never does
                     "events": 0,
@@ -628,6 +629,8 @@ class Engine:
                     # written to it ([user]): either way it is not waiting.
                     # If this event is itself a stop, the check below judges it.
                     self._lower(row)
+                    if _is_reply(event["text"]) and not injected:
+                        row["answered"] = True  # a person's reply in the agent's own log
                     lowered = {
                         "kind": "resumed",
                         "agent": agent,

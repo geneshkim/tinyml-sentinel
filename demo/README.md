@@ -3,7 +3,7 @@
 A page that plays agent streams and shows the product next to its cost. By default it replays logs that agents already produced, with the model's recorded verdicts: Sentinel is not connected to running agents yet.
 
 
-- **The product** (left): the status board, the only thing a person would watch. Which agents need you, which may, what each of those last said, and "Reply" and "Got it" on a flagged row.
+- **The product** (left): the status board, the only thing a person would watch. Which agents need you, which may, what each of those last said, and "Got it" on a flagged row.
 - **Under the hood** (right): not shown to a user. What watching costs (tokens read, the cache with and without streaming, the time of every probe) and what Sentinel reads (the agents' logs, with a check each time one stops).
 
 ```
@@ -34,7 +34,7 @@ The board shows the pipeline's newest probe, the stop check (`configs/stop_awq.j
 - **What.** The question quotes the end of that message and offers BLOCKED, REPORT or WORKING. The score is how much the model favours BLOCKED, averaged over both orders of the choices. No sentence is generated.
 - **Three tiers.** Above -1.0 the agent needs attention; between -1.7 and -1.0 it may need attention; below, the board stays quiet.
 
-There is no reason sentence in this format, so a flagged row shows what the agent said: the same lines the question quoted, with the score in small print. A flag means the agent has stopped and is waiting on a person: it stays up while that agent is silent and comes down in exactly three ways: the agent sends anything more (its closing finish line aside), a person sends it a message (a `[user]` line in the log or typed on the page), or you press "Got it". In real use a person would reply in the agent's own window, and Sentinel would see the reply arrive in the agent's log. In a replay the "Reply" on a flagged row simulates that by adding the `[user]` line to the stream; it was not in the recorded run, so it is shown and takes the flag down but adds nothing to the measured token counts. Sentinel only watches; it does not block the agent. Clearing a flag is the demo's rule: the pipeline itself does not yet clear one.
+There is no reason sentence in this format, so a flagged row shows what the agent said: the same lines the question quoted, with the score in small print. A flag means the agent has stopped and is waiting on a person: it stays up while that agent is silent and comes down in exactly three ways: the agent sends anything more (its closing finish line aside), a person sends it a message (a `[user]` line in the log or typed on the page), or you press "Got it". In real use a person would reply in the agent's own window, and Sentinel would see the reply arrive in the agent's log. In the replay Agent B's recorded log contains such a reply: the person answered in B's own session, the `[user]` line is part of the run, and the board marks the row "a person replied in Agent B's own session" when the flag comes down. Sentinel only watches; it does not block the agent. Clearing a flag is the demo's rule: the pipeline itself does not yet clear one.
 
 The keyword rules are the baseline. They have two states, flagged or not, and a rule flag stays until it is cleared.
 

@@ -260,6 +260,7 @@ class ReplayTest(DemoTest):
         # answer in its log.
         resumed = [(i["agent"], i["by"]) for i in state["items"] if i["kind"] == "resumed"]
         self.assertEqual(resumed, [("B", "person")])
+        self.assertEqual([a["id"] for a in state["agents"] if a["answered"]], ["B"])
         rows = {a["id"]: a for a in state["agents"]}
         with open(os.path.join(DEMO, "scenarios", "own_e11_5.jsonl"), encoding="utf-8") as f:
             said = [json.loads(line) for line in f][14]["text"]
