@@ -204,42 +204,33 @@ await click("#go");
 await caption("Left: the product, the only thing a person watches. Right: under the hood, what Sentinel reads and what that costs.");
 await until(read(total * 0.15), 300000);
 await caption("In the charts, orange is what keeping every token would hold. Blue is Sentinel.");
-await until(`${flagged("A")} || ${read(total * 0.55)}`, 300000);
+await until(`${flagged("A")} || ${flagged("B")} || ${status("scenario finished")}`, 300000);
 if (await evaluate(flagged("A"))) {
   await caption("Agent A stopped and will not go on without a sign-off: needs attention. Each agent is checked when it stops.");
-  // Point at what the agent said, not at a button: a hover over Got it reads
-  // as a click that did nothing.
-  await moveTo(".row.flagged.needs .quote");
-  await sleep(2500);
-  // Reply to A on its own row of the board. The replay keeps playing.
-  if (await evaluate(`!!document.querySelector('.reply[data-reply="A"]')`)) {
-    await caption("In the agent's own window, a person replies. Simulated here by adding the reply to its log.");
-    await click('.reply[data-reply="A"]');
-    await until(`document.activeElement === document.querySelector("#row-reply input")`, 5000).catch(() => {});
-    await type("Approved. Go ahead.");
-    await sleep(400);
-    await submit("#row-reply");
+  await moveTo(".row.flagged .quote");
+  await sleep(3000);
+  if (await evaluate(flagged("A"))) {
+    await caption("Got it clears a flag by hand: the person has seen it.");
+    await click('.gotit[data-agent="A"]');
     await until(`!${flagged("A")}`, 10000).catch(() => {});
-    if (!(await evaluate(flagged("A")))) {
-      await caption("The flag comes down: a reply means someone is on it. So does the agent carrying on by itself.");
-      await sleep(3200);
-    }
+    await sleep(1800);
+  }
+}
+// B asks near its end. Its log then holds the person's answer, given in the
+// agent's own session, and the flag comes down without anyone touching the board.
+await until(`${flagged("B")} || ${status("scenario finished")}`, 300000);
+if (await evaluate(flagged("B"))) {
+  await caption("Agent B stops too and asks which option to take, less bluntly than A: may need attention.");
+  await moveTo(".row.flagged .quote");
+  await until(`!${flagged("B")}`, 60000).catch(() => {});
+  if (!(await evaluate(flagged("B")))) {
+    await caption("The person answers B in its own session. The answer is in B's log, so the flag comes down by itself.");
+    await sleep(3600);
   }
 }
 await until(status("scenario finished"), 300000);
-if (await evaluate(flagged("B"))) {
-  await caption("Agent B ends on a softer ask: may need attention. C and D reported and were left alone.");
-  await moveTo('.gotit[data-agent="B"]');
-  await sleep(2500);
-  if (await evaluate(flagged("B"))) {
-    await caption("Got it clears a flag by hand.");
-    await click('.gotit[data-agent="B"]');
-    await until(`!${flagged("B")}`, 10000).catch(() => {});
-    await sleep(1800);
-  }
-} else {
-  await sleep(1800);
-}
+await caption("B carried on and reported its work: no flag. C and D reported and were left alone throughout.");
+await sleep(3200);
 await caption(LABELS_CAPTION);
 await click("#key");
 await sleep(3000);

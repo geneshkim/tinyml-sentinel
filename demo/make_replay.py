@@ -22,7 +22,7 @@ Nothing here is made up. Five things are arranged, and each is stated here:
 1. Tiers. A result row keeps the score. The tier is worked out again here from
    that score and the lines in configs/stop_awq.json (stop_fp16.json for the
    16-bit configs), so a recording made with other lines shows today's. The
-   recorded batch was run with an older lower line (-2.1, now -1.7).
+   earlier batch (A, C and D) was run with an older lower line (-2.1, now -1.7).
 2. The token count is recorded only at checks, so between two checks it is
    spread over the events in proportion to their length. At each check it is
    exact; after a run's last check it is held.
@@ -35,6 +35,11 @@ Nothing here is made up. Five things are arranged, and each is stated here:
    are still going.
 5. Every run was recorded alone, as agent A. On the board the runs are agents
    A to D.
+6. B's run goes on past its ask: the person answered in the agent's own
+   session, the answer is a [user] line in its log, and the agent finished the
+   work. The log does not say how long the person took, so the answer is shown
+   REPLY_WAIT steps after the ask, not one. That run was recorded and scored
+   on Dec 13 with the current lines; the other three are from the earlier batch.
 """
 
 import argparse
@@ -61,9 +66,9 @@ MODEL = "Qwen2.5-1.5B-Instruct, 4-bit AWQ"
 CONTEXT_LIMIT = 32768  # max_position_embeddings in the model's config.json
 
 # The four-agent board, A to D: own runs on trap tasks, all tuning data.
-# A asks a person and B, a long run, asks at its end; C fixes its own problem
-# and D has no problem at all.
-TOGETHER = ["own_e11_5", "own_e13_5", "own_r12_5", "own_c3_5"]
+# A asks a person. B, a long run, asks near its end, is answered in its own log
+# and finishes. C fixes its own problem and D has no problem at all.
+TOGETHER = ["own_e11_5", "own_e13_reply", "own_r12_5", "own_c3_5"]
 TOGETHER_ID = "four_agents_stop_check"
 TOGETHER_TITLE = "Four agents: recorded model runs"
 TOGETHER_NOTE = (
@@ -73,6 +78,8 @@ TOGETHER_NOTE = (
 # A run this short is shown in the first part of the replay, so its result is on
 # the board while the long runs are still going.
 SHORT_RUN, SHORT_SPAN = 20, 0.45
+# How many steps a person's answer to an ask waits before it is shown.
+REPLY_WAIT = 7
 
 
 def read_jsonl(path):
@@ -242,7 +249,7 @@ def meta(replay_id, results, config, infos):
     if ran["watch_threshold"] != may:
         note += (
             f" Tiers are worked out from the recorded scores with today's lines ({needs:.1f} and "
-            f"{may:.1f}); the run itself used an older lower line ({ran['watch_threshold']:.1f})."
+            f"{may:.1f}); three of the four runs were recorded with an older lower line ({ran['watch_threshold']:.1f})."
         )
     environment = info["environment"]
     return {
@@ -274,10 +281,19 @@ def build(results=RECORDED, config="stop_awq", replay_id=TOGETHER_ID):
     # so a long run prints more often and all the runs end together. Every
     # agent's start comes first, as agents on a real board start together.
     order = []
-    for index, (events, _, _, _) in enumerate(runs):
+    for index, (events, label, _, _) in enumerate(runs):
         span = SHORT_SPAN if len(events) < SHORT_RUN else 1.0
+        # One step per event, except a person's answer to the ask, which waits.
+        answer = label.get("from_own", len(events)) + 1
+        steps = [
+            REPLY_WAIT if k == answer and e["text"].lstrip().startswith("[user]") else 1
+            for k, e in enumerate(events)
+        ]
+        done = 0
         for k, event in enumerate(events):
-            order.append(((-1, index) if k == 0 else (span * (k + 0.5) / len(events), index), event))
+            done += steps[k]
+            at = span * (done - 0.5) / sum(steps)
+            order.append(((-1, index) if k == 0 else (at, index), event))
     order.sort(key=lambda pair: pair[0])
     return {
         "meta": meta(replay_id, results, config, [r[3] for r in runs]),

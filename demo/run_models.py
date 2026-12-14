@@ -44,7 +44,7 @@ CONFIGS = ("fp16_full", "fp16_sink", "awq_sink")
 STOP_CONFIGS = {"awq4": "configs/stop_awq.json", "fp16": "configs/stop_fp16.json"}
 STOP_FIELDS = ("reply_format", "check_on", "score_threshold", "watch_threshold", "with_context")
 # The demo's four runs, the same as make_replay.TOGETHER (a test checks that).
-DEMO_RUNS = ("own_e11_5", "own_e13_5", "own_r12_5", "own_c3_5")
+DEMO_RUNS = ("own_e11_5", "own_e13_reply", "own_r12_5", "own_c3_5")
 # Where those four are: (scenario folder, labels file). A dataset folder named
 # with --dataset holds both, as scenarios/ and labels.jsonl.
 DEMO_DATASETS = [("demo/scenarios", "demo/recorded/labels.jsonl")]

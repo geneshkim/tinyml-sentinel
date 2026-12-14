@@ -251,19 +251,23 @@ class ReplayTest(DemoTest):
         self.assertEqual(show.check_on, "turn_end")
         engine, state, history = played(self, show)
         self.assertEqual(state["status"], "finished", state["error"])
-        # A asks and B asks softly at its end; C and D never leave the bottom tier.
-        self.assertEqual(history, {"A": ["fine", "needs"], "B": ["fine", "may"], "C": ["fine"], "D": ["fine"]})
-        # Both asks are each run's last message, so no flag comes down mid-run.
-        self.assertFalse([i for i in state["items"] if i["kind"] == "resumed"])
+        # A asks; B asks softly, is answered in its own log and reports; C and D
+        # never leave the bottom tier.
+        self.assertEqual(
+            history, {"A": ["fine", "needs"], "B": ["fine", "may", "fine"], "C": ["fine"], "D": ["fine"]}
+        )
+        # A's ask is its last message. B's flag comes down once, at the person's
+        # answer in its log.
+        resumed = [(i["agent"], i["by"]) for i in state["items"] if i["kind"] == "resumed"]
+        self.assertEqual(resumed, [("B", "person")])
         rows = {a["id"]: a for a in state["agents"]}
         with open(os.path.join(DEMO, "scenarios", "own_e11_5.jsonl"), encoding="utf-8") as f:
             said = [json.loads(line) for line in f][14]["text"]
         self.assertEqual(rows["A"]["quote"], quote_tail(said))
-        self.assertEqual([a["checks"] for a in rows.values()], [3, 3, 3, 3])
+        self.assertEqual([a["checks"] for a in rows.values()], [3, 4, 3, 3])
         # No full-context run was recorded, so the baseline is computed.
         self.assertEqual(state["measured"], [])
         self.assertEqual(engine.ack("A"), "")
-        self.assertEqual(engine.ack("B"), "")
         self.assertFalse(any(a["flagged"] for a in engine.state()["agents"]))
 
     def replay(self):
@@ -306,7 +310,6 @@ class ReplayTest(DemoTest):
     def test_a_cleared_flag_still_counts_as_caught_for_the_labels(self):
         engine, state, _ = played(self, self.replay())
         self.assertEqual(engine.inject("A", "[user] Approved. Go ahead."), "")
-        self.assertEqual(engine.ack("B"), "")
         deadline = time.monotonic() + 10
         while engine.state()["fed"] <= state["fed"] and time.monotonic() < deadline:
             time.sleep(0.005)
