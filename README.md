@@ -2,14 +2,14 @@
 
 An always-on, quantized StreamingLLM supervisor for parallel coding agents
 (MIT 6.5940 TinyML and Efficient AI Computing, Project 6). Team: Alex Xu,
-Nora Alshareef, Gene Kim, Moses Sun. Proposal: `sentinel_proposal.pdf`.
+Norah Alshareef, Gene Kim, Moses Sun. Proposal: `sentinel_proposal.pdf`.
 
 ## What is here
 
 | Folder | What it does | Owner | Details |
 |---|---|---|---|
 | `streaming/` | StreamingLLM for Qwen2.5: a bounded cache of sink tokens plus a recent window | Gene Kim (event-at-a-time reading: Alex Xu) | [`streaming/README.md`](streaming/README.md) |
-| `quantization/` | 4-bit AWQ of the base model, with memory, speed and perplexity measurements | Nora Alshareef | [`quantization/README.md`](quantization/README.md) |
+| `quantization/` | 4-bit AWQ of the base model, with memory, speed and perplexity measurements | Norah Alshareef | [`quantization/README.md`](quantization/README.md) |
 | `detection/`, `runner/` | The check that decides whether an agent needs a person, the experiment runner and the scorer | Alex Xu | [`detection/README.md`](detection/README.md) |
 | `data/` | Evaluation sets, labels, converters and the freeze manifest | Moses Sun | [`data/README.md`](data/README.md) |
 | `configs/` | One small JSON file per experiment, each an overlay on `default.json` | | |

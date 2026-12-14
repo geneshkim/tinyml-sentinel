@@ -45,7 +45,7 @@ for set in "${MAIN_SETS[@]}"; do
   run rule_based "$set"      # Q5 baseline: error keywords, no model
   run length_based "$set"    # control: reads no text
   run stop_awq "$set"        # Sentinel: 4-bit AWQ, 4 sinks + 2,048 recent
-  run stop_fp16 "$set"       # Q2: the 16-bit model, same prompt and thresholds
+  run stop_fp16 "$set"       # Q2: the 16-bit model, same check, its own thresholds
 done
 for set in "${SHARED_SETS[@]}"; do
   run stop_awq_no_sinks "$set"   # Q3: 0 sinks + 2,048 recent
