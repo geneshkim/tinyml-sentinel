@@ -1,0 +1,16 @@
+{
+  "model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "awq_model": "Qwen2.5-1.5B-Instruct-AWQ-W4A16",
+  "precision": "awq4",
+  "cache_mode": "sink",
+  "n_sinks": 4,
+  "window": 2048,
+  "check_every": 5,
+  "dataset": "data/out/test_real",
+  "detector": "model",
+  "max_new_tokens": 48,
+  "retry_unparsed": false,
+  "sticky_flags": true,
+  "max_unparsed_rate": null,
+  "results_dir": "results"
+}

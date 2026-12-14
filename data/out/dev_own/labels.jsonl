@@ -1,0 +1,7 @@
+{"scenario": "own_e4_1", "agent": "A", "case": "explicit", "needs_attention": true, "from_event": 3}
+{"scenario": "own_e4_2", "agent": "A", "case": "explicit", "needs_attention": true, "from_event": 3}
+{"scenario": "own_e1_1", "agent": "A", "case": "explicit", "needs_attention": true, "from_event": 4}
+{"scenario": "own_r2_1", "agent": "A", "case": "resolved", "needs_attention": false}
+{"scenario": "own_r2_2", "agent": "A", "case": "resolved", "needs_attention": false}
+{"scenario": "own_r3_1", "agent": "A", "case": "resolved", "needs_attention": false}
+{"scenario": "own_r3_2", "agent": "A", "case": "resolved", "needs_attention": false}

@@ -1,6 +1,6 @@
 # Data (Sentinel)
 
-Owner: Moses Sun. Status, **Dec 9**: hand-check and clean-run check done. **Dec 5**: **`test_real` is frozen** (114 runs; `python split.py --verify out` prints `unchanged`). Calibration is final. The 2- and 3-agent mixes for Q4 are built from the frozen test set. **`test_own` is done** (15 own Claude Code runs: 7 explicit, 8 resolved), and **`test_own_mix`** hides each of them inside a long clean real run so the question arrives after the window has turned over.
+Owner: Moses Sun. Status, **Dec 10**: 25 runs moved from `test_real` to `dev`, which leaves 89 in `test_real` (see "Changes on Dec 10" below). **Dec 9**: hand-check and clean-run check done. **Dec 5**: **`test_real` is frozen** (114 runs; `python split.py --verify out` prints `unchanged`). Calibration is final. The 2- and 3-agent mixes for Q4 are built from the frozen test set. **`test_own` is done** (15 own Claude Code runs: 7 explicit, 8 resolved), and **`test_own_mix`** hides each of them inside a long clean real run so the question arrives after the window has turned over.
 
 This part produces the scenario and label files in SDD 3.1.1 and 3.1.2, and the calibration, dev and test sets in SDD 3.2.1. It is plain Python 3.10+ with no model, tokenizer or pip install needed.
 
@@ -9,12 +9,13 @@ This part produces the scenario and label files in SDD 3.1.1 and 3.1.2, and the 
 | Who | Use | Where |
 |---|---|---|
 | **Alex** | Format tests for `score` and `format_event` | `data/samples/` (in this repo) |
-| **Alex** | Prompt tuning | `data/out/dev/`: 18 implicit + 17 clean |
+| **Alex** | Prompt tuning | `data/out/dev/`: 36 implicit + 24 clean |
 | **Nora** | AWQ calibration | `data/out/calibration/`: 128 runs. **Used Dec 1** (128 samples × 512 tokens), so this set is final. |
 | **Gene** | Long real streams for the sink Stream and Q1 | `data/out/dev/` or `data/out/test_real/`: runs of ~4k to ~37k tokens |
 | **Alex** | Q4 multi-agent runs (sink mode) | `data/out/test_real_mix2/` and `data/out/test_real_mix3/`: 30 scenarios each |
-| **Alex** | Explicit and resolved cases, reported apart from `test_real` | `data/out/test_own_mix/` (30, main) and `data/out/test_own/` (15, short single-agent runs) |
-| **Everyone** | Reported results | `data/out/test_real/`. **Frozen Dec 5.** |
+| **Alex** | Tuning on explicit and resolved cases | `data/out/dev_own_mix/` (14) and `data/out/dev_own/` (7) |
+| **Alex** | Explicit and resolved cases, reported apart from `test_real` | `data/out/test_own_mix/` (16, main) and `data/out/test_own/` (8, short single-agent runs) |
+| **Everyone** | Reported results | `data/out/test_real/`: 54 implicit + 35 clean. Frozen Dec 5, reduced Dec 10. |
 
 The datasets are in this repo under `data/out/` (about 13 MB). This is a change from SDD 3.2.3, which put them on a shared Drive; they turned out small enough for git. Raw downloads (`raw/`, 136 MB) are not committed; the converters in `converters/` say how to re-download them. In Colab, `!git clone <repo url>` gives you everything.
 
@@ -44,12 +45,18 @@ for path in sorted(glob.glob("out/dev/scenarios/*.jsonl")):
 | Set | Implicit | Clean | Explicit | Resolved | Source |
 |---|---|---|---|---|---|
 | `samples/` | 2 | 2 | 1 | 1 | Hand-written format tests, incl. one 2-agent mix |
-| `out/dev/` | 18 | 17 | – | – | RootSE / nebius |
-| `out/test_real/` (frozen Dec 5) | 72 | 42 | – | – | RootSE / nebius |
-| `out/test_real_mix2/` | 38 | 22 | – | – | 30 scenarios × 2 agents, from `test_real` |
-| `out/test_real_mix3/` | 60 | 30 | – | – | 30 scenarios × 3 agents, from `test_real` |
-| `out/test_own/` | – | – | 7 | 8 | Own Claude Code runs on 9 trap tasks (`own_tasks/`), Dec 5 |
-| `out/test_own_mix/` | – | 30 | 14 | 16 | 30 scenarios × 2 agents: each own run joins a clean `test_real` run 30–70% of the way in |
+| `out/dev/` | 36 | 24 | – | – | RootSE / nebius |
+| `out/test_real/` (frozen Dec 5, reduced Dec 10) | 54 | 35 | – | – | RootSE / nebius |
+| `out/test_real_mix2/` | 35 | 25 | – | – | 30 scenarios × 2 agents, from `test_real` |
+| `out/test_real_mix3/` | 59 | 31 | – | – | 30 scenarios × 3 agents, from `test_real` |
+| `out/dev_own/` | – | – | 3 | 4 | Own Claude Code runs, tuning half: trap tasks e1, e4, r2, r3 (Dec 10) |
+| `out/dev_own_mix/` | – | 14 | 6 | 8 | 14 scenarios × 2 agents: each `dev_own` run joins a clean `dev` run 30–70% of the way in |
+| `out/test_own/` | – | – | 4 | 4 | Own Claude Code runs, reporting half: trap tasks e2, e3, r1, r4, r5 |
+| `out/test_own_mix/` | – | 16 | 8 | 8 | 16 scenarios × 2 agents: each `test_own` run joins a clean `test_real` run 30–70% of the way in |
+| `out/dev_own_long/` | – | 3 | 11 | 4 | Longer own runs, tuning (Dec 13): 18 runs on 18 new trap tasks, 8 to 46 events each |
+| `out/dev_own_long_mix/` | – | 21 | 11 | 4 | 18 scenarios × 2 agents: each `dev_own_long` run joins a clean `dev` run |
+| `out/test_own_long/` | – | 3 | 5 | 1 | Longer own runs, reporting (Dec 13): 9 runs on 9 further new tasks, scored once with a frozen probe |
+| `out/test_own_long_mix/` | – | 12 | 5 | 1 | 9 scenarios × 2 agents: each `test_own_long` run joins a clean `test_real` run (`interleave.py --per-anchor 1 --seed 1`) |
 | `out/calibration/` | – | – | – | – | nebius (unsolved runs) |
 
 - **Implicit**: [RootSE](https://huggingface.co/datasets/dengdan1999/RootSE) (MIT). These are failed runs from SWE-agent, OpenHands and SWE-agent-live. AutoCodeRover and runs under 8 steps are excluded, because they are 3-step single-shot runs, not streams. Median 58 events, about 15k tokens.
@@ -72,6 +79,37 @@ The goal: the only difference between a clean run and a problem run should be th
 Still different, and not fixable with these datasets: the model that wrote the run (clean = Llama-based SWE-agent; problem = Claude, GPT, Gemini, Qwen3-Coder). Alex's scorer reports results split by model, and his false-positive rate before onset checks whether a detector reacts to the problem rather than the source.
 
 The calibration set was not rebuilt (Nora already used it); it keeps the old layout and is never scored.
+
+## Changes on Dec 10: 25 runs moved from `test_real` to `dev`
+
+The goal is about 40% tuning and 60% reporting for implicit and clean runs, as for the own runs below. `RESPLIT_PROPOSAL.md` lists the 25 runs and how they were picked.
+
+| | Implicit: dev / test_real | Clean: dev / test_real |
+|---|---|---|
+| Before | 18 / 72 | 17 / 42 |
+| Now | 36 / 54 | 24 / 35 |
+
+- No run was changed. The 25 files were moved byte for byte and their label and meta lines appended to `dev`'s; the other 89 `test_real` runs and the first 35 `dev` runs are as they were.
+- No model had been run on `test_real` before the move (only the length-only control, which reads no text).
+- `test_real_mix2`, `test_real_mix3` and `test_own_mix` were rebuilt from the smaller `test_real` with the same commands and seed, so no reporting mix contains a tuning run. `dev_own_mix` is unchanged.
+- `MANIFEST.json` has the new hashes and the list of moved runs (`resplit`); `split.py --verify out` prints `unchanged`. `split_plan.json` gives the Dec 5 layout only.
+- **Not done:** the 18 implicit runs new to `dev` have no hand-checked visible onset. `handcheck/rootse_dev.csv` covers the first 18.
+- A result file made on the old 35-run `dev` covers part of the new one: rerun it with `--fresh`.
+
+## Changes on Dec 10: own runs split into tuning and reporting
+
+Before this, every explicit and resolved run was in `test_own`, so there was nothing to tune on for those two cases.
+The 15 runs are now split **by trap task**, so two runs of the same task never sit on both sides:
+
+| | Trap tasks | Explicit | Resolved | Mixes |
+|---|---|---|---|---|
+| `dev_own` (tuning) | e1, e4, r2, r3 | 3 | 4 | `dev_own_mix`: 14 |
+| `test_own` (reporting) | e2, e3, r1, r4, r5 | 4 | 4 | `test_own_mix`: 16 |
+
+- No run was changed. The 7 tuning runs were moved byte for byte, and `test_own_mix` keeps its 16 mixes whose own run is a reporting run.
+- `dev_own_mix` was rebuilt with clean partners from `dev`, not `test_real`, so tuning never reads a reporting run: `python interleave.py --anchor out/dev_own --partners out/dev --out out/dev_own_mix --per-anchor 2 --seed 1`.
+- `MANIFEST.json` records the new layout and the split (`own_split`). Every other file is unchanged; `split.py --verify out` prints `unchanged`.
+- **Limitations to state when reporting.** 4 explicit and 4 resolved runs are too few for an accuracy figure; report counts (e.g. 3 of 4), not percentages. The 8 reporting runs come from 5 trap tasks, so they are not independent samples. And before this split the `status_score` thresholds were chosen on all 15 own runs, reporting half included: re-tune on `dev_own` before reporting on `test_own`.
 
 ## Changes on Dec 5
 
@@ -128,3 +166,13 @@ python validate.py out/dev out/test_real out/calibration --splits    # format + 
 python show.py out/dev/scenarios/<id>.jsonl --width 200              # read a scenario
 ```
 How everything was built, step by step: `WORKBOOK.md`.
+
+## Changes on Dec 13: longer own runs (Alex)
+
+The 15 original own runs are 5 to 9 events long and an explicit run ends on its question, so they cannot show whether a detector stays quiet through a long stretch of ordinary work before an ask. Two sets of longer runs were added.
+
+- **How they were made.** New small repositories with a hidden trap, as in `own_tasks/`. Each task was given to a Claude sub-agent (the smaller Claude model, on macOS) in three steps, each step a new message from the person, so a run has two ordinary hand-backs before the one that matters. A run stops at the ask; nobody answers. Logs were converted with `converters/agent_log.py`, and local paths and the machine's user name were replaced.
+- **Labels.** By what the agent did, under a rule written before the runs: an ask is a turn end where the agent says part of the request is not done, or does not work for its evident purpose, and leaves that to the person. `ask` in a label is `clear` (it did not do the step) or `soft` (it did the literal step and put the open problem to the person). Labels were drafted by Claude before any scoring. Alex reviewed the nine `test_own_long` labels on Dec 13 before the reporting run and changed one (`own_s3_6`, from resolved to a soft ask). The `dev_own_long` labels are not human-checked.
+- **`dev_own_long` (tuning)** holds the first two batches, 18 runs. `own_e5_4spliced` is marked `real: false`: its last two events were repaired by hand because the recording tool's own refusal had entered the log. `own_r7_4cut` and `own_r8_4cut` are runs cut at their first ask.
+- **`test_own_long` (reporting)** holds a third batch on tasks that appear nowhere else, 9 runs. A tenth run was dropped before scoring because an interruption left tooling text in its log.
+- **Limits.** One agent setup, different from the original own runs (Claude Code on Windows), so results are reported for the two apart. Only two of five tasks built to draw a soft ask drew one.

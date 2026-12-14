@@ -1,0 +1,4 @@
+{"scenario": "s1", "agent": "A", "case": "implicit", "needs_attention": true, "from_event": 5}
+{"scenario": "s1", "agent": "B", "case": "clean", "needs_attention": false}
+{"scenario": "s2", "agent": "A", "case": "explicit", "needs_attention": true, "from_event": 3}
+{"scenario": "s3", "agent": "A", "case": "resolved", "needs_attention": false}

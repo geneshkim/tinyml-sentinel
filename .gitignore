@@ -1,0 +1,6 @@
+results/
+__pycache__/
+*.pyc
+Qwen2.5-1.5B-Instruct-AWQ-W4A16/
+.venv/
+.DS_Store
