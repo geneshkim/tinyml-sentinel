@@ -225,7 +225,7 @@ if (await evaluate(flagged("B"))) {
   await until(`!${flagged("B")}`, 60000).catch(() => {});
   if (!(await evaluate(flagged("B")))) {
     await moveTo("#key");
-    await caption("The person answers B in B's own session. Sentinel sees the reply in B's log and takes the flag down.");
+    await caption("B gets its answer in its own chat, not on this board. Sentinel sees the reply in B's log and takes the flag down.");
     await sleep(4500);
   }
 }

@@ -485,7 +485,7 @@ function addItems(items) {
         node = el("div", "ck", "✓ " + word + ": Agent " + item.agent + " " + (item.status ? item.status.toUpperCase() : "OK") + (state.brain.key !== "rules" ? reason : "") + took);
       }
     } else if (item.kind === "resumed") {
-      node = el("div", "ck ack", "● " + (item.by === "person" ? "a person replied in Agent " + item.agent + "'s own session" : "Agent " + item.agent + " carried on") + ": its flag is down");
+      node = el("div", "ck ack", "● " + (item.by === "person" ? "Agent " + item.agent + " was replied to in its chat" : "Agent " + item.agent + " carried on") + ": its flag is down");
     } else if (item.kind === "ack") {
       node = el("div", "ck ack", "● you cleared Agent " + item.agent + "'s flag");
     }
@@ -577,7 +577,7 @@ function renderBoard() {
         : "stopped " + agent.checks + (agent.checks === 1 ? " time" : " times") + "  ·  last score " + signed(agent.score) +
           (agent.acked_at ? "  ·  you cleared its flag" : "") + (agent.replies ? "  ·  you replied" : "")));
       if (agent.answered && !agent.flagged)
-        (detail || mid).append(el("div", "chip answered", "↩ Person replied in Agent " + agent.id + "'s own session · flag cleared"));
+        (detail || mid).append(el("div", "chip answered", "↩ Replied in chat · flag cleared"));
     }
     if ($("key").checked) { const chip = truthChip(agent); if (chip) (detail || mid).append(chip); }
     const side = el("div", "side");
