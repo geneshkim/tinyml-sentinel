@@ -224,8 +224,9 @@ if (await evaluate(flagged("B"))) {
   await moveTo(".row.flagged .quote");
   await until(`!${flagged("B")}`, 60000).catch(() => {});
   if (!(await evaluate(flagged("B")))) {
+    await moveTo("#key");
     await caption("The person answers B in B's own session. Sentinel sees the reply in B's log and takes the flag down.");
-    await sleep(3600);
+    await sleep(4500);
   }
 }
 await until(status("scenario finished"), 300000);

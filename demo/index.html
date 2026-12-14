@@ -219,8 +219,10 @@
   .gotit { background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
     padding: 3px 9px; font-size: 12.5px; font-weight: 600; }
   .gotit:hover { border-color: var(--text); }
-  .chip.answered { display: inline-block; margin-top: 6px; padding: 2px 9px; border-radius: 999px; font-size: 12px;
-    background: color-mix(in srgb, var(--accent, #2563eb) 12%, transparent); color: var(--accent, #2563eb); }
+  .chip.answered { display: block; width: fit-content; margin-top: 8px; padding: 6px 12px; border-radius: 8px;
+    font-size: 14px; font-weight: 600; line-height: 1.35; border: 1px solid #2563eb;
+    background: color-mix(in srgb, #2563eb 14%, transparent); color: #1d4ed8; }
+  :root[data-theme="dark"] .chip.answered { color: #93c5fd; }
   /* A person's reply to a flagged agent: one line in its row (no button opens it now). */
   .reply-line { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin-top: 8px; }
   .reply-line input { border: 1px solid var(--border); border-radius: 6px; padding: 4px 9px; min-width: 0;
@@ -575,7 +577,7 @@ function renderBoard() {
         : "stopped " + agent.checks + (agent.checks === 1 ? " time" : " times") + "  ·  last score " + signed(agent.score) +
           (agent.acked_at ? "  ·  you cleared its flag" : "") + (agent.replies ? "  ·  you replied" : "")));
       if (agent.answered && !agent.flagged)
-        (detail || mid).append(el("div", "chip answered", "↩ a person replied in Agent " + agent.id + "'s own session (in its log): flag cleared"));
+        (detail || mid).append(el("div", "chip answered", "↩ Person replied in Agent " + agent.id + "'s own session · flag cleared"));
     }
     if ($("key").checked) { const chip = truthChip(agent); if (chip) (detail || mid).append(chip); }
     const side = el("div", "side");
