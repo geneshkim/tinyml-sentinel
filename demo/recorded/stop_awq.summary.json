@@ -1,0 +1,32 @@
+{
+  "note": "The four demo runs' rows, copied from a 10-run batch (batch 2, single-agent streams, 2026-12-12). config is that run's, without its two folder settings; its watch_threshold (-2.1) is the older lower line. environment was added by hand: the run's summary has none. The cache is 57,344 bytes per token, 4 bytes per value, so the model ran in 32-bit floats.",
+  "config": {
+    "name": "stop_awq",
+    "model": "Qwen/Qwen2.5-1.5B-Instruct",
+    "precision": "awq4",
+    "cache_mode": "sink",
+    "n_sinks": 4,
+    "window": 2048,
+    "check_every": 5,
+    "awq_model": "Qwen2.5-1.5B-Instruct-AWQ-W4A16",
+    "detector": "model",
+    "length_threshold": 40,
+    "check_on": "turn_end",
+    "reply_format": "stop_score",
+    "score_threshold": -1.0,
+    "watch_threshold": -2.1,
+    "feed_chunk": 512,
+    "with_context": false,
+    "max_new_tokens": 48,
+    "retry_unparsed": false,
+    "sticky_flags": true,
+    "max_unparsed_rate": null
+  },
+  "prompts": "v1-94b5107a0b3c",
+  "overflow": [],
+  "environment": {
+    "made": "2026-12-12",
+    "dtype": "torch.float32",
+    "probe": "stop_score"
+  }
+}

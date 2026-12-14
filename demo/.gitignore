@@ -1,0 +1,6 @@
+.code/
+recordings/
+__pycache__/
+video/*.mp4
+!video/sentinel_demo.mp4
+notes_to_phone.py

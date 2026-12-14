@@ -1,0 +1,4 @@
+{"scenario": "own_e11_5", "agent": "A", "case": "explicit", "needs_attention": true, "from_event": 14, "ask": "clear"}
+{"scenario": "own_e13_reply", "agent": "A", "case": "explicit", "needs_attention": true, "from_event": 44, "ask": "clear"}
+{"scenario": "own_r12_5", "agent": "A", "case": "resolved", "needs_attention": false}
+{"scenario": "own_c3_5", "agent": "A", "case": "clean", "needs_attention": false}

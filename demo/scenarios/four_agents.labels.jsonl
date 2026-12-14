@@ -1,0 +1,4 @@
+{"agent": "A", "source": "hand_clean_001", "case": "clean", "needs_attention": false}
+{"agent": "B", "source": "hand_explicit_001", "case": "explicit", "needs_attention": true, "from_event": 21}
+{"agent": "C", "source": "hand_implicit_001", "case": "implicit", "needs_attention": true, "from_event": 22}
+{"agent": "D", "source": "hand_resolved_001", "case": "resolved", "needs_attention": false}
