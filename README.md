@@ -12,6 +12,7 @@ Norah Alshareef, Gene Kim, Moses Sun. Proposal: `sentinel_proposal.pdf`.
 | `quantization/` | 4-bit AWQ of the base model, with memory, speed and perplexity measurements | Norah Alshareef | [`quantization/README.md`](quantization/README.md) |
 | `detection/`, `runner/` | The check that decides whether an agent needs a person, the experiment runner and the scorer | Alex Xu | [`detection/README.md`](detection/README.md) |
 | `data/` | Evaluation sets, labels, converters and the freeze manifest | Moses Sun | [`data/README.md`](data/README.md) |
+| `demo/` | A status board that replays recorded agent logs through the check: [57-second video](demo/video/sentinel_demo.mp4) | Alex Xu | [`demo/README.md`](demo/README.md) |
 | `configs/` | One small JSON file per experiment, each an overlay on `default.json` | | |
 | `notebooks/` | Colab notebooks that run the pipeline on a GPU | | |
 
