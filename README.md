@@ -19,16 +19,31 @@ Norah Alshareef, Gene Kim, Moses Sun. Proposal: `sentinel_proposal.pdf`.
 
 ```
 pip install torch transformers==5.21.0 llmcompressor==0.15.0   # and the AWQ checkpoint, see quantization/README.md
-bash run_all.sh --smoke     # two scenarios per set: checks the setup in minutes
+bash run_all.sh --smoke     # two scenarios per set: checks that everything runs (about 30 minutes on a laptop)
 bash run_all.sh             # every detection experiment in the report, then a summary table
 bash run_all.sh --quant     # also the quantization table (needs an NVIDIA GPU)
 ```
 
 `run_all.sh` checks the frozen data against its hash manifest, runs the unit
 tests, runs each configuration on the reporting sets, scores every run and
-prints recall and false alarms by case. An interrupted run resumes. On a laptop
-CPU the full set takes several hours; `python -m unittest discover -s tests -t .`
-alone needs no model.
+writes the report's tables to `results/report/tables.md`. An interrupted run
+resumes. On a laptop CPU (Apple M4, 24 GB) the full set takes about 8 hours;
+`python -m unittest discover -s tests -t .` alone needs no model.
+
+Use Transformers 5.20.2 or 5.21.0: version 5.23.0 and later fail to load the
+4-bit checkpoint (see [`quantization/README.md`](quantization/README.md)).
+
+**Headline result** (reporting sets, counts are agents; from `tables.md`):
+
+| Detector | Explicit caught | Recall | Resolved flagged | Clean flagged | FPR | Precision |
+|---|---|---|---|---|---|---|
+| Keyword rule | 12 of 22 | 55% | 8 of 14 | 66 of 66 | 93% | 14% |
+| 16-bit model, own thresholds | 15 of 22 | 68% | 1 of 14 | 5 of 66 | 8% | 71% |
+| 4-bit model (Sentinel) | 12 of 22 | 55% | 0 of 14 | 6 of 66 | 8% | 67% |
+
+An explicit agent is one that stops and asks for help; it is caught if it is
+flagged at or after that point. FPR counts resolved and clean agents together.
+The 22 explicit agents are 9 distinct runs, so recall is a rough figure.
 
 **How the check works.** Sentinel checks an agent when it stops and hands back
 to the person (a message with no tool call). It quotes the end of that message

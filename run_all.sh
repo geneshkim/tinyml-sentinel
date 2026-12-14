@@ -3,7 +3,7 @@
 # Run from the repository root.
 #
 #   bash run_all.sh            # everything below (hours on a laptop; see the README)
-#   bash run_all.sh --smoke    # two scenarios per set, to check the setup (minutes)
+#   bash run_all.sh --smoke    # two scenarios per set, to check the setup (about 30 min on a laptop)
 #   bash run_all.sh --quant    # also reproduce the quantization table (needs an NVIDIA GPU)
 #
 # Results go to results/report/<set>/<config>.jsonl, scores beside them as
