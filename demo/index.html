@@ -570,11 +570,9 @@ function renderBoard() {
       mid.append(last);
     }
     if (typeof agent.score === "number" && agent.checks) {
-      const lines = "needs above " + signed(state.score_threshold) +
-        (state.watch_threshold != null ? ", may above " + signed(state.watch_threshold) : "");
-      (detail || mid).append(el("div", "fine-print", agent.flagged
-        ? "score " + signed(agent.score) + "  ·  " + lines
-        : "stopped " + agent.checks + (agent.checks === 1 ? " time" : " times") + "  ·  last score " + signed(agent.score) +
+      // The board shows tiers only: scores and the two lines are under the hood.
+      if (!agent.flagged) (detail || mid).append(el("div", "fine-print",
+        "stopped " + agent.checks + (agent.checks === 1 ? " time" : " times") +
           (agent.acked_at ? "  ·  you cleared its flag" : "") + (agent.replies ? "  ·  you replied" : "")));
       if (agent.answered && !agent.flagged)
         (detail || mid).append(el("div", "chip answered", "↩ Replied in chat · flag cleared"));
@@ -629,9 +627,9 @@ function renderBoard() {
   key.textContent = "";
   const entry = (cls, text) => { const item = el("span"); if (cls) item.append(el("i", cls)); item.append(text); key.append(item); };
   if (scored) {
-    entry("needs", "Needs attention: score above " + signed(state.score_threshold));
-    if (state.watch_threshold != null) entry("may", "May need attention: above " + signed(state.watch_threshold));
-    entry("fine", "Quiet: below");
+    entry("needs", "Needs attention");
+    if (state.watch_threshold != null) entry("may", "May need attention");
+    entry("fine", "Quiet");
   } else {
     entry("needs", "Needs attention");
     entry("fine", "Quiet");
