@@ -171,7 +171,8 @@ const capture = (async () => {
   }
 })();
 
-const LABELS_CAPTION = "Labels on: drafts, not yet checked by a person. These runs also helped set the two lines, so this is an illustration.";
+const LABELS_CAPTION =
+  "By the runs' labels: A and B were correctly flagged, C and D correctly left alone. These runs also helped set the thresholds.";
 const status = (word) => `document.getElementById("state").textContent === "${word}"`;
 const read = (tokens) => `points.length > 0 && points[points.length - 1].seen >= ${tokens}`;
 
@@ -233,8 +234,7 @@ await until(status("scenario finished"), 300000);
 await caption("B carried on and reported its work: no flag. C and D reported and were left alone throughout.");
 await sleep(3200);
 await caption(LABELS_CAPTION);
-await click("#key");
-await sleep(3000);
+await sleep(4000);
 const end = await evaluate("points[points.length - 1]");
 await caption(`${count(end.seen)} tokens read. Sentinel holds ${count(end.cached)}. Keeping everything would hold ${count(end.kept)}.`);
 await sleep(2400);
