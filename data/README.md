@@ -2,6 +2,8 @@
 
 Owner: Moses Sun. Status, **Dec 10**: 25 runs moved from `test_real` to `dev`, which leaves 89 in `test_real` (see "Changes on Dec 10" below). **Dec 9**: hand-check and clean-run check done. **Dec 5**: **`test_real` is frozen** (114 runs; `python split.py --verify out` prints `unchanged`). Calibration is final. The 2- and 3-agent mixes for Q4 are built from the frozen test set. **`test_own` is done** (15 own Claude Code runs: 7 explicit, 8 resolved), and **`test_own_mix`** hides each of them inside a long clean real run so the question arrives after the window has turned over.
 
+Sets whose names start with `dev` are tuning data. Sets whose names start with `test` are reporting data and were never used to choose a prompt or a threshold. `calibration` was used only to quantize the model. Every file's hash is in `out/MANIFEST.json`; `python split.py --verify out` (run in this folder) prints `unchanged`.
+
 This part produces the scenario and label files in SDD 3.1.1 and 3.1.2, and the calibration, dev and test sets in SDD 3.2.1. It is plain Python 3.10+ with no model, tokenizer or pip install needed.
 
 ## What's ready for whom
