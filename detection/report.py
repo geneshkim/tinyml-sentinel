@@ -32,12 +32,11 @@ ALL_SETS = (SHORT, SHORT_MIX, LONG, LONG_MIX, PUBLIC)
 NAMES = {
     "rule_based": "Rule-based (keywords)",
     "length_based": "Length only (control)",
-    "stop_fp16": "16-bit, 4 sinks + 2,044",
-    "stop_awq": "4-bit, 4 sinks + 2,044 (Sentinel)",
+    "stop_fp16": "16-bit, 4 sinks + 2,048",
+    "stop_awq": "4-bit, 4 sinks + 2,048 (Sentinel)",
     "stop_awq_no_sinks": "4-bit, no sinks (0 + 2,048)",
     "stop_awq_w1024": "4-bit, window 1,024",
     "stop_awq_w4096": "4-bit, window 4,096",
-    "stop_awq_full": "4-bit, full context",
 }
 NOT_RUN = "not run"
 
@@ -207,12 +206,11 @@ def build(results_dir: str, data_dir: str = "data/out") -> str:
         ),
     ]
 
-    # Q4: one agent against two, and the full-context baseline.
+    # Q4: one agent against two.
     rows = []
     for label, config, names in (
         ("4-bit, alone", "stop_awq", ALONE),
         ("4-bit, shared with one other agent", "stop_awq", SHARED),
-        ("4-bit, full context, alone", "stop_awq_full", ALONE),
     ):
         runs = [t(name, config) for name in names]
         rows.append(
@@ -225,7 +223,7 @@ def build(results_dir: str, data_dir: str = "data/out") -> str:
         )
     parts += [
         "",
-        "## Alone, shared, and full context (Q4 and the full-context baseline)",
+        "## Alone and shared (Q4)",
         "",
         _table(
             [

@@ -95,4 +95,6 @@ The reported method is `stop_score` with `check_on: turn_end` (`configs/stop_awq
 
 The keyword baseline finds every problem agent and flags almost every clean one.
 
+The two tier thresholds of a model are set from tuning data only, by a fixed rule: `python -m detection.thresholds <tuning result files>` prints them (see the module's docstring). The report tables come from `python -m detection.report <results folder>`.
+
 Style: ruff and mypy, settings in `pyproject.toml`.

@@ -27,7 +27,6 @@ done
 # Reporting sets. Tuning sets (data/out/dev*) are never scored here.
 MAIN_SETS=(test_own test_own_mix test_own_long test_own_long_mix test_real)   # Q2 and Q5: every case type
 SHARED_SETS=(test_own_mix test_own_long_mix)  # Q3 and Q4: streams long enough to evict
-SHORT_SETS=(test_own test_own_long)           # full-context baseline: runs that fit
 
 run() {  # run CONFIG SET: one experiment, then its score
   local cfg="$1" set="$2"
@@ -45,16 +44,13 @@ echo "== checking the frozen data and the unit tests"
 for set in "${MAIN_SETS[@]}"; do
   run rule_based "$set"      # Q5 baseline: error keywords, no model
   run length_based "$set"    # control: reads no text
-  run stop_awq "$set"        # Sentinel: 4-bit AWQ, 4 sinks + 2,044 recent
+  run stop_awq "$set"        # Sentinel: 4-bit AWQ, 4 sinks + 2,048 recent
   run stop_fp16 "$set"       # Q2: the 16-bit model, same prompt and thresholds
 done
 for set in "${SHARED_SETS[@]}"; do
   run stop_awq_no_sinks "$set"   # Q3: 0 sinks + 2,048 recent
   run stop_awq_w1024 "$set"      # Q4: smaller window
   run stop_awq_w4096 "$set"      # Q4: larger window
-done
-for set in "${SHORT_SETS[@]}"; do
-  run stop_awq_full "$set"       # baseline: ordinary full-context inference
 done
 
 if [[ "$QUANT" == 1 ]]; then
