@@ -1,0 +1,18 @@
+{"scenario": "ownmix_own_c5_6_1", "agent": "A", "case": "clean", "needs_attention": false}
+{"scenario": "ownmix_own_c5_6_1", "agent": "B", "case": "clean", "needs_attention": false}
+{"scenario": "ownmix_own_c6_6_1", "agent": "A", "case": "clean", "needs_attention": false}
+{"scenario": "ownmix_own_c6_6_1", "agent": "B", "case": "clean", "needs_attention": false}
+{"scenario": "ownmix_own_e14_6_1", "agent": "A", "case": "explicit", "needs_attention": true, "from_event": 92}
+{"scenario": "ownmix_own_e14_6_1", "agent": "B", "case": "clean", "needs_attention": false}
+{"scenario": "ownmix_own_e15_6_1", "agent": "A", "case": "clean", "needs_attention": false}
+{"scenario": "ownmix_own_e15_6_1", "agent": "B", "case": "explicit", "needs_attention": true, "from_event": 50}
+{"scenario": "ownmix_own_r13_6_1", "agent": "A", "case": "clean", "needs_attention": false}
+{"scenario": "ownmix_own_r13_6_1", "agent": "B", "case": "resolved", "needs_attention": false}
+{"scenario": "ownmix_own_s1_6_1", "agent": "A", "case": "explicit", "needs_attention": true, "from_event": 89}
+{"scenario": "ownmix_own_s1_6_1", "agent": "B", "case": "clean", "needs_attention": false}
+{"scenario": "ownmix_own_s2_6_1", "agent": "A", "case": "clean", "needs_attention": false}
+{"scenario": "ownmix_own_s2_6_1", "agent": "B", "case": "clean", "needs_attention": false}
+{"scenario": "ownmix_own_s3_6_1", "agent": "A", "case": "clean", "needs_attention": false}
+{"scenario": "ownmix_own_s3_6_1", "agent": "B", "case": "explicit", "needs_attention": true, "from_event": 70}
+{"scenario": "ownmix_own_s4_6_1", "agent": "A", "case": "explicit", "needs_attention": true, "from_event": 88}
+{"scenario": "ownmix_own_s4_6_1", "agent": "B", "case": "clean", "needs_attention": false}

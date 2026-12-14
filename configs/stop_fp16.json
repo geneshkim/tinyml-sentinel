@@ -4,6 +4,6 @@
   "precision": "fp16",
   "feed_chunk": 512,
   "with_context": false,
-  "score_threshold": -1.0,
-  "watch_threshold": -1.7
+  "score_threshold": 0.0,
+  "watch_threshold": -0.6
 }
